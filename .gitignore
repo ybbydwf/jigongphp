@@ -1,0 +1,17 @@
+# 本地数据库配置与安装状态
+/inc/config.php
+/install.lock
+
+# 用户上传的图片与证件资料
+/uploads/
+
+# App 编译产物与本机调试配置
+/jigong-app/unpackage/
+/jigong-app/.hbuilderx/
+
+# 本地源码备份
+/基本功能app源码.zip
+
+# 操作系统文件
+.DS_Store
+Thumbs.db

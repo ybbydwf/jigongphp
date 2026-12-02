@@ -1,0 +1,670 @@
+<template>
+  <view class="page">
+    <view class="topbar">
+      <view class="nav-btn" @tap="prevMonth"><text class="nav-text">‹</text></view>
+      <text class="month-text">{{ month }}</text>
+      <view class="nav-btn" @tap="nextMonth"><text class="nav-text">›</text></view>
+      <view class="share-btn" @tap="shareText">
+        <text class="share-text">分享</text>
+      </view>
+    </view>
+
+    <view class="proj-bar">
+      <view class="proj-select" @tap="openProj">
+        <text class="proj-text">{{ projName }}</text>
+        <text class="proj-arrow">▾</text>
+      </view>
+    </view>
+
+    <view class="att-wrap">
+      <view class="att-name-col">
+        <view class="att-name-cell att-head-cell">
+          <text class="att-head-text">姓名</text>
+        </view>
+        <view class="att-name-cell" :style="m.nameStyle" v-for="(m, i) in members" :key="'n'+i">
+          <text class="att-name-text">{{ m.name }}</text>
+        </view>
+        <view class="att-name-cell att-foot-cell" v-if="members.length > 0" :style="footStyle">
+          <text class="att-name-text">合计</text>
+        </view>
+      </view>
+
+      <view class="att-type-col">
+        <view class="att-type-cell att-head-cell">
+          <text class="att-head-text">类型</text>
+        </view>
+        <view class="att-mem-box" :style="m.nameStyle" v-for="(m, i) in members" :key="'t'+i">
+          <view class="att-type-cell">
+            <text class="att-type-text">点工</text>
+          </view>
+          <view class="att-type-cell" v-if="m.hasPay">
+            <text class="att-type-text">付款</text>
+          </view>
+        </view>
+        <view class="att-mem-box" :style="footStyle" v-if="members.length > 0">
+          <view class="att-type-cell att-foot-cell">
+            <text class="att-type-text">点工</text>
+          </view>
+          <view class="att-type-cell att-foot-cell" v-if="hasPayTotal">
+            <text class="att-type-text">付款</text>
+          </view>
+        </view>
+      </view>
+
+      <view class="att-sum-col">
+        <view class="att-sum-col-cell att-head-cell">
+          <text class="att-head-text">汇总</text>
+        </view>
+        <view class="att-mem-box" :style="m.nameStyle" v-for="(m, mi) in members" :key="'s'+mi">
+          <view class="att-sum-col-cell">
+            <text class="att-sum-text">{{ m.sumText }}</text>
+          </view>
+          <view class="att-sum-col-cell" v-if="m.hasPay">
+            <text class="att-pay-text">{{ m.payText }}</text>
+          </view>
+        </view>
+        <view class="att-mem-box" :style="footStyle" v-if="members.length > 0">
+          <view class="att-sum-col-cell att-foot-cell">
+            <text class="att-sum-text">{{ grandText }}</text>
+          </view>
+          <view class="att-sum-col-cell att-foot-cell" v-if="hasPayTotal">
+            <text class="att-pay-text">{{ payTotalText }}</text>
+          </view>
+        </view>
+      </view>
+
+      <scroll-view class="att-scroll" direction="horizontal">
+        <view class="att-day-col" v-for="(col, ci) in dayCols" :key="'d'+month+'-'+col.day">
+          <view class="att-day-cell att-head-cell">
+            <text class="att-head-text">{{ col.day }}</text>
+          </view>
+          <text class="att-col-text">{{ col.colText }}</text>
+          <view class="att-day-cell att-foot-cell" v-if="members.length > 0">
+            <text class="att-cell-text">{{ col.totalText }}</text>
+          </view>
+          <view class="att-day-cell att-foot-cell" v-if="hasPayTotal">
+            <text class="att-cell-text"></text>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
+
+    <view class="hint">
+      <text class="hint-text">「正」表示正工工数，「加」表示加班小时。</text>
+    </view>
+
+    <view class="card" v-if="members.length == 0">
+      <view class="empty-box">
+        <text class="empty-text">本月还没有考勤记录</text>
+      </view>
+    </view>
+
+    <view v-if="projVisible" class="mask" @tap="closeProj">
+      <view class="sheet" @tap.stop="noop">
+        <text class="sheet-title">选择项目</text>
+        <scroll-view class="sheet-list" direction="vertical">
+          <view class="sheet-item" v-for="(p, pi) in projList" :key="'p'+pi" @tap="pickProj(pi)">
+            <text class="sheet-item-text">{{ p.name }}</text>
+            <text v-if="p.id == projectId" class="sheet-check">✓</text>
+          </view>
+        </scroll-view>
+      </view>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onLoad } from '@dcloudio/uni-app'
+  import { apiGet, jNum, jStr, jArr, jObj, numText as apiNumText, todayStr, checkAuth } from '@/utils/api.uts'
+
+  class AttMember {
+    name: string = ''
+    cells: string[] = []
+    sumText: string = ''
+    hasPay: boolean = false
+    payText: string = ''
+    nameStyle: string = ''
+  }
+
+  // 按日期成列组织的数据，供模板直接渲染（模板内不做下标运算）
+  class AttCol {
+    day: number = 0
+    colText: string = ''
+    totalText: string = ''
+  }
+
+  class ProjItem {
+    id: number = 0
+    name: string = ''
+  }
+
+  const month = ref('')
+  const members = ref<AttMember[]>([])
+  const dayCols = ref<AttCol[]>([])
+  const grandText = ref('')
+  const payTotalText = ref('')
+  const hasPayTotal = ref(false)
+  const footStyle = ref('')
+  const projectId = ref(0)
+  const projName = ref('所有项目')
+  const projList = ref<ProjItem[]>([])
+  const projVisible = ref(false)
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  function numText(n: number): string {
+    return apiNumText(n)
+  }
+
+  function pad(n: number): string {
+    return n < 10 ? '0' + n : '' + n
+  }
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function cellText(q: number, ot: number): string {
+    let s = ''
+    if (q > 0) {
+      s = '正:' + numText(q) + '工'
+    }
+    if (ot > 0) {
+      if (s != '') {
+        s += ' '
+      }
+      s += '加' + numText(ot)
+    }
+    return s
+  }
+
+  function loadAtt() {
+    apiGet('/admin/stat_api.php?action=attendance&month=' + month.value + '&project_id=' + projectId.value.toString(), null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const d = jObj(body, 'data')
+      if (d == null) {
+        return
+      }
+      const days = jNum(d, 'days')
+      const mArr = jArr(d, 'members')
+      const list: AttMember[] = []
+      for (let i = 0; i < mArr.length; i++) {
+        const o = mArr[i]
+        const m = new AttMember()
+        m.name = jStr(o, 'name')
+        const dayObj = jObj(o, 'days')
+        const cs: string[] = []
+        for (let day = 1; day <= days; day++) {
+          let txt = ''
+          if (dayObj != null) {
+            const raw = dayObj.get(day.toString())
+            if (raw != null) {
+              const cell = raw as UTSJSONObject
+              txt = cellText(jNum(cell, 'q'), jNum(cell, 'ot'))
+            }
+          }
+          cs.push(txt)
+        }
+        m.cells = cs
+        const sq = jNum(o, 'sum_q')
+        const so = jNum(o, 'sum_ot')
+        let st = '正:' + numText(sq) + '工'
+        if (so > 0) {
+          st += ' 加' + numText(so)
+        }
+        m.sumText = st
+        const pay = jNum(o, 'pay_amount')
+        m.hasPay = pay > 0
+        if (m.hasPay) {
+          m.payText = numText(pay) + '元'
+          m.nameStyle = 'height:156rpx'
+        }
+        list.push(m)
+      }
+      members.value = list
+
+      const tArr = jArr(d, 'totals')
+      const tc: string[] = []
+      let tqAll = 0.0
+      let toAll = 0.0
+      for (let i = 0; i < tArr.length; i++) {
+        const o = tArr[i]
+        const tq = jNum(o, 'q')
+        const tot = jNum(o, 'ot')
+        tqAll += tq
+        toAll += tot
+        tc.push(cellText(tq, tot))
+      }
+      let gt = '正:' + numText(tqAll) + '工'
+      if (toAll > 0) {
+        gt += ' 加' + numText(toAll)
+      }
+      grandText.value = gt
+      const payAll = jNum(d, 'pay_total')
+      hasPayTotal.value = payAll > 0
+      payTotalText.value = payAll > 0 ? numText(payAll) + '元' : ''
+      footStyle.value = payAll > 0 ? 'height:156rpx' : ''
+      const cols: AttCol[] = []
+      for (let day = 1; day <= days; day++) {
+        const col = new AttCol()
+        col.day = day
+        let ct = ''
+        let first = true
+        for (let i = 0; i < list.length; i++) {
+          if (!first) {
+            ct += '\n'
+          }
+          first = false
+          const t = list[i].cells[day - 1]
+          ct += (t == '' ? ' ' : t)
+          if (list[i].hasPay) {
+            ct += '\n '
+          }
+        }
+        col.colText = ct
+        col.totalText = day <= tc.length ? tc[day - 1] : ''
+        cols.push(col)
+      }
+      dayCols.value = cols
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function loadProjects() {
+    apiGet('/admin/project_api.php?action=list', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: ProjItem[] = []
+      const all = new ProjItem()
+      all.id = 0
+      all.name = '所有项目'
+      list.push(all)
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const p = new ProjItem()
+        p.id = jNum(o, 'id')
+        p.name = jStr(o, 'name')
+        list.push(p)
+      }
+      projList.value = list
+    }, (msg) => {
+    })
+  }
+
+  function openProj() {
+    projVisible.value = true
+  }
+
+  function closeProj() {
+    projVisible.value = false
+  }
+
+  function noop() {
+  }
+
+  function pickProj(index: number) {
+    if (index < 0 || index >= projList.value.length) {
+      return
+    }
+    const p = projList.value[index]
+    projectId.value = p.id
+    projName.value = p.name
+    projVisible.value = false
+    loadAtt()
+  }
+
+  function changeMonth(delta: number) {    const parts = month.value.split('-')
+    if (parts.length != 2) {
+      return
+    }
+    const dt = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1 + delta, 1)
+    month.value = dt.getFullYear() + '-' + pad(dt.getMonth() + 1)
+    loadAtt()
+  }
+
+  function prevMonth() {
+    changeMonth(-1)
+  }
+
+  function nextMonth() {
+    changeMonth(1)
+  }
+
+  function shareText() {
+    const text = '考勤表 ' + month.value + '，共 ' + members.value.length.toString() + ' 人'
+    uni.setClipboardData({
+      data: text,
+      success: () => {
+        showToast('已复制')
+      },
+      fail: () => {
+        showToast(text)
+      }
+    })
+  }
+
+  onLoad((options) => {
+    month.value = todayStr().substring(0, 7)
+    loadProjects()
+    loadAtt()
+  })
+</script>
+
+<style>
+  .proj-bar {
+    padding: 0 24rpx 14rpx 24rpx;
+    background-color: #ffffff;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .proj-select {
+    height: 56rpx;
+    padding: 0 22rpx;
+    border-radius: 28rpx;
+    background-color: #f2f4f8;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .proj-text {
+    font-size: 24rpx;
+    color: #222226;
+  }
+
+  .proj-arrow {
+    font-size: 20rpx;
+    color: #8a8a92;
+    margin-left: 8rpx;
+  }
+
+  .mask {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.35);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  .sheet {
+    width: 100%;
+    background-color: #ffffff;
+    border-top-left-radius: 24rpx;
+    border-top-right-radius: 24rpx;
+    padding: 24rpx 0 40rpx 0;
+  }
+
+  .sheet-title {
+    font-size: 28rpx;
+    color: #222226;
+    text-align: center;
+    padding-bottom: 16rpx;
+  }
+
+  .sheet-list {
+    max-height: 620rpx;
+  }
+
+  .sheet-item {
+    height: 88rpx;
+    padding: 0 32rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .sheet-item-text {
+    font-size: 26rpx;
+    color: #222226;
+  }
+
+  .sheet-check {
+    font-size: 26rpx;
+    color: #2f6be6;
+  }
+
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .topbar {
+    padding: 16rpx 24rpx;
+    background-color: #ffffff;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .nav-btn {
+    width: 70rpx;
+    height: 60rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .nav-text {
+    font-size: 42rpx;
+    color: #2f6be6;
+  }
+
+  .month-text {
+    flex: 1;
+    text-align: center;
+    font-size: 30rpx;
+    color: #222226;
+    font-weight: 600;
+  }
+
+  .share-btn {
+    padding: 8rpx 10rpx;
+  }
+
+  .share-text {
+    font-size: 27rpx;
+    color: #2f6be6;
+  }
+
+  .att-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    background-color: #ffffff;
+    margin: 20rpx 24rpx 0 24rpx;
+    border-radius: 20rpx;
+    overflow: hidden;
+  }
+
+  .att-scroll {
+    flex: 1;
+    flex-direction: row;
+  }
+
+  .att-name-col {
+    width: 130rpx;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .att-type-col {
+    width: 100rpx;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .att-type-cell {
+    width: 100rpx;
+    height: 78rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .att-type-text {
+    font-size: 22rpx;
+    color: #55555c;
+  }
+
+  .att-mem-box {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .att-day-col {
+    width: 110rpx;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .att-sum-col {
+    width: 150rpx;
+    flex-shrink: 0;
+    background-color: #f7f9fc;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .att-sum-col-cell {
+    width: 150rpx;
+    height: 78rpx;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .att-name-cell {
+    width: 130rpx;
+    height: 78rpx;
+    padding: 0 8rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .att-day-cell {
+    width: 110rpx;
+    height: 78rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .att-head-cell {
+    background-color: #fafbfc;
+  }
+
+  .att-col-text {
+    width: 110rpx;
+    line-height: 78rpx;
+    text-align: center;
+    font-size: 21rpx;
+    color: #2f6be6;
+  }
+
+  .att-foot-cell {
+    background-color: #f7f9fc;
+  }
+
+  .att-head-text {
+    font-size: 22rpx;
+    color: #6b6b73;
+  }
+
+  .att-name-text {
+    font-size: 24rpx;
+    color: #222226;
+  }
+
+  .att-cell-text {
+    font-size: 21rpx;
+    color: #2f6be6;
+  }
+
+  .att-sum-text {
+    font-size: 22rpx;
+    color: #2f6be6;
+  }
+
+  .att-pay-text {
+    font-size: 20rpx;
+    color: #e68a00;
+    margin-top: 4rpx;
+  }
+
+  .hint {
+    padding: 16rpx 28rpx;
+  }
+
+  .hint-text {
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .card {
+    margin: 0 24rpx;
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    overflow: hidden;
+  }
+
+  .empty-box {
+    padding: 50rpx 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .empty-text {
+    font-size: 26rpx;
+    color: #b3b3ba;
+  }
+</style>

@@ -1,0 +1,687 @@
+<template>
+  <view class="page">
+    <view class="tabs">
+      <view class="tab" :class="tab == 'invite' ? 'tab-active' : ''" @tap="switchTab('invite')">
+        <text :class="tab == 'invite' ? 'tab-text-active' : 'tab-text'">邀请共享</text>
+      </view>
+      <view class="tab" :class="tab == 'join' ? 'tab-active' : ''" @tap="switchTab('join')">
+        <text :class="tab == 'join' ? 'tab-text-active' : 'tab-text'">加入共享</text>
+      </view>
+      <view class="tab" :class="tab == 'accept' ? 'tab-active' : ''" @tap="switchTab('accept')">
+        <text :class="tab == 'accept' ? 'tab-text-active' : 'tab-text'">接受代班</text>
+      </view>
+      <view class="tab" :class="tab == 'sub' ? 'tab-active' : ''" @tap="switchTab('sub')">
+        <text :class="tab == 'sub' ? 'tab-text-active' : 'tab-text'">受让代班</text>
+      </view>
+    </view>
+
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view v-if="tab == 'invite'">
+          <view class="card card-pad">
+            <text class="intro">把项目共享给工友，对方输入邀请码即可加入，一起记工对账。</text>
+            <view class="main-btn" @tap="openInvite">
+              <text class="main-btn-text">生成邀请码</text>
+            </view>
+          </view>
+          <view class="card" v-if="rows.length > 0">
+            <view class="share-row" v-for="(r, i) in rows" :key="r.id">
+              <view class="share-left">
+                <text class="share-name">{{ r.projectName == '' ? '全部项目' : r.projectName }}</text>
+                <text class="share-sub">邀请码：{{ r.code }}</text>
+              </view>
+              <text class="share-status">{{ r.status == 'active' ? '生效中' : '待加入' }}</text>
+            </view>
+          </view>
+          <view class="card" v-else>
+            <view class="empty-box">
+              <text class="empty-text">还没有邀请记录</text>
+            </view>
+          </view>
+        </view>
+
+        <view v-if="tab == 'join'">
+          <view class="card card-pad">
+            <text class="intro">输入工友分享的邀请码，加入对方的项目。</text>
+            <view class="main-btn" @tap="openJoin">
+              <text class="main-btn-text">输入邀请码</text>
+            </view>
+          </view>
+        </view>
+
+        <view v-if="tab == 'sub'">
+          <view class="card card-pad">
+            <text class="intro">设置代班后，代班人可以在你不在时帮你记工。</text>
+            <view class="main-btn" @tap="openSub">
+              <text class="main-btn-text">添加代班</text>
+            </view>
+          </view>
+          <view class="card" v-if="rows.length > 0">
+            <view class="share-row" v-for="(r, i) in rows" :key="r.id">
+              <view class="share-left">
+                <text class="share-name">{{ r.projectName == '' ? '全部项目' : r.projectName }}</text>
+                <text class="share-sub">代班：{{ r.code }}</text>
+              </view>
+              <text class="share-status">{{ r.status == 'active' ? '生效中' : '待加入' }}</text>
+            </view>
+          </view>
+          <view class="card" v-else>
+            <view class="empty-box">
+              <text class="empty-text">还没有代班</text>
+            </view>
+          </view>
+        </view>
+
+        <view v-if="tab == 'accept'">
+          <view class="card">
+            <view class="empty-box">
+              <text class="empty-text">暂无可接受的代班邀请</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view v-if="inviteVisible" class="mask" @tap="closeInvite">
+      <view class="sheet" @tap.stop="noop">
+        <view class="sheet-head">
+          <text class="sheet-cancel" @tap="closeInvite">关闭</text>
+          <text class="sheet-title">邀请共享</text>
+          <text class="sheet-ok" @tap="genCode">生成邀请码</text>
+        </view>
+        <view class="sheet-body">
+          <text class="sheet-label">选择项目</text>
+          <scroll-view class="project-scroll" :scroll-y="true">
+            <view class="pick-item" v-for="(p, i) in projects" :key="p.id" @tap="pickProject(p)">
+              <text :class="inviteProjectId == p.id ? 'pick-text-on' : 'pick-text'">{{ p.name }}</text>
+              <text class="pick-check" v-if="inviteProjectId == p.id">✓</text>
+            </view>
+            <view class="pick-empty" v-if="projects.length == 0">
+              <text class="empty-text">暂无项目，请先在「项目管理」创建</text>
+            </view>
+          </scroll-view>
+          <text class="sheet-label">邀请码</text>
+          <view class="code-box" @tap="copyCode">
+            <text class="code-text">{{ inviteCode == '' ? '点击右上角生成邀请码' : inviteCode }}</text>
+          </view>
+          <text class="code-hint" v-if="inviteCode != ''">点击邀请码可复制，发送给工友</text>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="joinVisible" class="mask" @tap="closeJoin">
+      <view class="dialog" @tap.stop="noop">
+        <text class="dialog-title">加入共享</text>
+        <input class="dialog-input" v-model="joinCode" type="text" placeholder="输入 6 位邀请码"
+          placeholder-class="input-ph" confirm-type="done" :focus="joinVisible" @confirm="submitJoin" />
+        <view class="dialog-actions">
+          <view class="dlg-btn" @tap="closeJoin">
+            <text class="dlg-btn-text">取消</text>
+          </view>
+          <view class="dlg-btn dlg-btn-primary" @tap="submitJoin">
+            <text class="dlg-btn-text dlg-btn-text-white">加入</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="subVisible" class="mask" @tap="closeSub">
+      <view class="sheet" @tap.stop="noop">
+        <view class="sheet-head">
+          <text class="sheet-cancel" @tap="closeSub">取消</text>
+          <text class="sheet-title">选择代班成员</text>
+          <text class="sheet-ok"></text>
+        </view>
+        <scroll-view class="member-scroll" :scroll-y="true">
+          <view class="member-item" v-for="(m, i) in members" :key="m.id" @tap="chooseSub(m)">
+            <text class="member-name">{{ m.name }}</text>
+            <text class="member-job">{{ m.jobType }}</text>
+          </view>
+          <view class="pick-empty" v-if="members.length == 0">
+            <text class="empty-text">还没有成员</text>
+          </view>
+        </scroll-view>
+      </view>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onLoad, onShow } from '@dcloudio/uni-app'
+  import { apiGet, apiPost, jNum, jStr, jArr, checkAuth } from '@/utils/api.uts'
+
+  class ShareRow {
+    id: number = 0
+    projectName: string = ''
+    code: string = ''
+    status: string = ''
+    targetPhone: string = ''
+  }
+
+  class PickItem {
+    id: number = 0
+    name: string = ''
+    jobType: string = ''
+  }
+
+  const tab = ref('invite')
+  const rows = ref<ShareRow[]>([])
+  const projects = ref<PickItem[]>([])
+  const members = ref<PickItem[]>([])
+
+  const inviteVisible = ref(false)
+  const inviteProjectId = ref(0)
+  const inviteProjectName = ref('')
+  const inviteCode = ref('')
+
+  const joinVisible = ref(false)
+  const joinCode = ref('')
+  const subVisible = ref(false)
+
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function noop() {
+  }
+
+  function loadBase() {
+    apiGet('/admin/project_api.php?action=list&status=1', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: PickItem[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const it = new PickItem()
+        it.id = jNum(arr[i], 'id')
+        it.name = jStr(arr[i], 'name')
+        list.push(it)
+      }
+      projects.value = list
+    }, (msg) => {
+    })
+    apiGet('/admin/member_api.php?action=list', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: PickItem[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const it = new PickItem()
+        it.id = jNum(arr[i], 'id')
+        it.name = jStr(arr[i], 'name')
+        it.jobType = jStr(arr[i], 'jobType')
+        list.push(it)
+      }
+      members.value = list
+    }, (msg) => {
+    })
+  }
+
+  function loadList() {
+    if (tab.value == 'join' || tab.value == 'accept') {
+      rows.value = []
+      return
+    }
+    apiGet('/admin/share_api.php?action=list&type=' + tab.value, null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: ShareRow[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const r = new ShareRow()
+        r.id = jNum(o, 'id')
+        r.projectName = jStr(o, 'project_name')
+        r.code = jStr(o, 'code')
+        r.status = jStr(o, 'status')
+        r.targetPhone = jStr(o, 'target_phone')
+        list.push(r)
+      }
+      rows.value = list
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  onLoad((options) => {
+    const raw = uni.getStorageSync('share_tab')
+    if (raw != null && typeof raw == 'string') {
+      const t = raw as string
+      if (t == 'invite' || t == 'join' || t == 'accept' || t == 'sub') {
+        tab.value = t
+      }
+      uni.removeStorageSync('share_tab')
+    }
+  })
+
+  onShow(() => {
+    loadBase()
+    loadList()
+  })
+
+  function switchTab(t: string) {
+    tab.value = t
+    rows.value = []
+    loadList()
+  }
+
+  function openInvite() {
+    inviteCode.value = ''
+    if (projects.value.length > 0) {
+      inviteProjectId.value = projects.value[0].id
+      inviteProjectName.value = projects.value[0].name
+    } else {
+      inviteProjectId.value = 0
+      inviteProjectName.value = ''
+    }
+    inviteVisible.value = true
+  }
+
+  function closeInvite() {
+    inviteVisible.value = false
+  }
+
+  function pickProject(p: PickItem) {
+    inviteProjectId.value = p.id
+    inviteProjectName.value = p.name
+  }
+
+  function genCode() {
+    if (inviteProjectId.value <= 0) {
+      showToast('请先在「项目管理」创建项目')
+      return
+    }
+    const params: UTSJSONObject = { project_id: inviteProjectId.value }
+    apiPost('/admin/share_api.php?action=invite', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const d = body.get('data')
+      if (d != null) {
+        inviteCode.value = jStr(d as UTSJSONObject, 'code')
+      }
+      showToast('邀请码已生成')
+      loadList()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function copyCode() {
+    if (inviteCode.value == '') {
+      return
+    }
+    uni.setClipboardData({
+      data: inviteCode.value,
+      success: (res) => {
+        showToast('邀请码已复制')
+      },
+      fail: (err) => {
+      }
+    })
+  }
+
+  function openJoin() {
+    joinCode.value = ''
+    joinVisible.value = true
+  }
+
+  function closeJoin() {
+    joinVisible.value = false
+  }
+
+  function submitJoin() {
+    const code = joinCode.value.trim()
+    if (code == '') {
+      showToast('请输入邀请码')
+      return
+    }
+    const params: UTSJSONObject = { code: code }
+    apiPost('/admin/share_api.php?action=join', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      joinVisible.value = false
+      showToast(jStr(body, 'msg'))
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function openSub() {
+    subVisible.value = true
+  }
+
+  function closeSub() {
+    subVisible.value = false
+  }
+
+  function chooseSub(m: PickItem) {
+    const pid = projects.value.length > 0 ? projects.value[0].id : 0
+    const params: UTSJSONObject = {
+      project_id: pid,
+      member_id: m.id
+    }
+    apiPost('/admin/share_api.php?action=substitute', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      subVisible.value = false
+      showToast('已设置代班')
+      loadList()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .tabs {
+    display: flex;
+    flex-direction: row;
+    background-color: #ffffff;
+    border-radius: 16rpx;
+    padding: 8rpx;
+    margin: 20rpx 24rpx;
+  }
+
+  .tab {
+    flex: 1;
+    height: 70rpx;
+    border-radius: 12rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .tab-active {
+    background-color: #eaf1ff;
+  }
+
+  .tab-text {
+    font-size: 24rpx;
+    color: #6b6b73;
+  }
+
+  .tab-text-active {
+    font-size: 24rpx;
+    color: #2f6be6;
+    font-weight: 600;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 0 24rpx;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    margin-bottom: 20rpx;
+    overflow: hidden;
+  }
+
+  .card-pad {
+    padding: 28rpx;
+  }
+
+  .intro {
+    font-size: 26rpx;
+    color: #6b6b73;
+    line-height: 42rpx;
+  }
+
+  .main-btn {
+    margin-top: 24rpx;
+    height: 84rpx;
+    border-radius: 14rpx;
+    background-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .main-btn-text {
+    font-size: 28rpx;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .share-row {
+    min-height: 104rpx;
+    padding: 20rpx 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .share-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .share-name {
+    font-size: 28rpx;
+    color: #222226;
+  }
+
+  .share-sub {
+    margin-top: 8rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .share-status {
+    font-size: 24rpx;
+    color: #2f6be6;
+  }
+
+  .sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: #ffffff;
+    border-radius: 28rpx 28rpx 0 0;
+    padding-bottom: 34rpx;
+  }
+
+  .sheet-head {
+    height: 100rpx;
+    padding: 0 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .sheet-title {
+    font-size: 30rpx;
+    font-weight: 600;
+    color: #222226;
+  }
+
+  .sheet-cancel {
+    font-size: 28rpx;
+    color: #6b6b73;
+  }
+
+  .sheet-ok {
+    font-size: 28rpx;
+    color: #2f6be6;
+    font-weight: 500;
+  }
+
+  .sheet-body {
+    padding: 0 32rpx 10rpx 32rpx;
+  }
+
+  .sheet-label {
+    margin-top: 16rpx;
+    font-size: 24rpx;
+    color: #9a9aa0;
+  }
+
+  .project-scroll {
+    max-height: 360rpx;
+    margin-top: 8rpx;
+    border-radius: 12rpx;
+    background-color: #f7f8fa;
+  }
+
+  .pick-item {
+    height: 84rpx;
+    padding: 0 20rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #ececf0;
+  }
+
+  .pick-text {
+    font-size: 27rpx;
+    color: #222226;
+  }
+
+  .pick-text-on {
+    font-size: 27rpx;
+    color: #2f6be6;
+    font-weight: 600;
+  }
+
+  .pick-check {
+    font-size: 26rpx;
+    color: #2f6be6;
+  }
+
+  .pick-empty {
+    padding: 40rpx 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .code-box {
+    margin-top: 8rpx;
+    height: 96rpx;
+    border-radius: 12rpx;
+    background-color: #f2f6ff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .code-text {
+    font-size: 40rpx;
+    color: #2f6be6;
+    font-weight: 700;
+    letter-spacing: 8rpx;
+  }
+
+  .code-hint {
+    margin-top: 12rpx;
+    font-size: 21rpx;
+    color: #9a9aa0;
+  }
+
+  .dialog-input {
+    margin-top: 24rpx;
+    height: 84rpx;
+    border-radius: 12rpx;
+    background-color: #f7f8fa;
+    padding: 0 22rpx;
+    font-size: 30rpx;
+    text-align: center;
+    letter-spacing: 6rpx;
+  }
+
+  .input-ph {
+    color: #b9b9bf;
+    font-size: 25rpx;
+    letter-spacing: 0rpx;
+  }
+
+  .member-scroll {
+    max-height: 600rpx;
+  }
+
+  .member-item {
+    height: 96rpx;
+    padding: 0 32rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-top-width: 1rpx;
+    border-top-style: solid;
+    border-top-color: #f2f2f5;
+  }
+
+  .member-name {
+    font-size: 28rpx;
+    color: #222226;
+  }
+
+  .member-job {
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .bottom-space {
+    height: 40rpx;
+  }
+</style>

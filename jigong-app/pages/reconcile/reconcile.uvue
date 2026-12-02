@@ -1,0 +1,323 @@
+<template>
+  <view class="page">
+    <view class="period-bar">
+      <view class="period-nav" @tap="prevMonth"><text class="period-nav-text">‹</text></view>
+      <view class="period-center">
+        <text class="period-month">{{ month == '' ? '全部数据' : month }}</text>
+      </view>
+      <view class="period-nav" @tap="nextMonth"><text class="period-nav-text">›</text></view>
+      <view class="period-all" @tap="togglePeriod">
+        <text class="period-all-text">{{ month == '' ? '按月' : '全部' }}</text>
+      </view>
+    </view>
+
+    <view class="tabs">
+      <view class="tab" :class="by == 'member' ? 'tab-active' : ''" @tap="switchBy('member')">
+        <text :class="by == 'member' ? 'tab-text-active' : 'tab-text'">按成员</text>
+      </view>
+      <view class="tab" :class="by == 'project' ? 'tab-active' : ''" @tap="switchBy('project')">
+        <text :class="by == 'project' ? 'tab-text-active' : 'tab-text'">按项目</text>
+      </view>
+    </view>
+
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="card" v-if="rows.length > 0">
+          <view class="rec-row" v-for="(r, idx) in rows" :key="r.id">
+            <view class="rec-left">
+              <text class="rec-name">{{ r.name }}</text>
+              <text class="rec-sub">{{ rowSub(r) }}</text>
+            </view>
+            <view class="rec-right">
+              <text class="rec-unpaid">{{ money(r.unpaid) }}</text>
+              <text class="rec-unit">未付</text>
+            </view>
+          </view>
+        </view>
+        <view class="card" v-else>
+          <view class="empty-box">
+            <text class="empty-text">暂无数据</text>
+          </view>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onLoad } from '@dcloudio/uni-app'
+  import { apiGet, jNum, jStr, jArr, money as apiMoney, monthStr, checkAuth, s2d } from '@/utils/api.uts'
+
+  class RecRow {
+    id: number = 0
+    name: string = ''
+    sub: string = ''
+    job: string = ''
+    earn: number = 0
+    paid: number = 0
+    unpaid: number = 0
+  }
+
+  const by = ref('member')
+  const month = ref('')
+  const rows = ref<RecRow[]>([])
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  function money(n: number): string {
+    return apiMoney(n)
+  }
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function rowSub(r: RecRow): string {
+    let s = '未付:' + money(r.unpaid)
+    if (by.value == 'member' && r.sub != '') {
+      s += ' · ' + r.sub
+    }
+    return s
+  }
+
+  function loadRows() {
+    const url = '/admin/stat_api.php?action=reconcile&by=' + by.value + '&month=' + month.value
+    apiGet(url, null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: RecRow[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const r = new RecRow()
+        r.id = jNum(o, 'id')
+        r.name = jStr(o, 'name')
+        r.sub = jStr(o, 'sub')
+        r.job = jStr(o, 'job')
+        r.earn = jNum(o, 'earn')
+        r.paid = jNum(o, 'paid')
+        r.unpaid = jNum(o, 'unpaid')
+        list.push(r)
+      }
+      rows.value = list
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  onLoad((options) => {
+    loadRows()
+  })
+
+  function switchBy(v: string) {
+    by.value = v
+    loadRows()
+  }
+
+  function shiftMonth(delta: number) {
+    const s = month.value == '' ? monthStr() : month.value
+    const y = s2d(s.substring(0, 4))
+    const m = s2d(s.substring(5, 7))
+    const total = y * 12 + (m - 1) + delta
+    const ny = Math.floor(total / 12)
+    const nm = total - ny * 12 + 1
+    const mm = nm < 10 ? '0' + nm.toString() : nm.toString()
+    month.value = ny.toString() + '-' + mm
+    loadRows()
+  }
+
+  function prevMonth() {
+    if (month.value == '') {
+      month.value = monthStr()
+    }
+    shiftMonth(-1)
+  }
+
+  function nextMonth() {
+    if (month.value == '') {
+      month.value = monthStr()
+      loadRows()
+      return
+    }
+    shiftMonth(1)
+  }
+
+  function togglePeriod() {
+    if (month.value == '') {
+      month.value = monthStr()
+    } else {
+      month.value = ''
+    }
+    loadRows()
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .period-bar {
+    height: 84rpx;
+    background-color: #ffffff;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .period-nav {
+    width: 80rpx;
+    height: 84rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .period-nav-text {
+    font-size: 36rpx;
+    color: #2f6be6;
+  }
+
+  .period-center {
+    flex: 1;
+    height: 84rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .period-month {
+    font-size: 30rpx;
+    color: #222226;
+    font-weight: 500;
+  }
+
+  .period-all {
+    height: 84rpx;
+    padding: 0 24rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .period-all-text {
+    font-size: 25rpx;
+    color: #2f6be6;
+  }
+
+  .tabs {
+    display: flex;
+    flex-direction: row;
+    background-color: #ffffff;
+    padding: 4rpx 24rpx 18rpx 24rpx;
+    margin-bottom: 20rpx;
+  }
+
+  .tab {
+    flex: 1;
+    height: 72rpx;
+    border-radius: 12rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .tab-active {
+    background-color: #eaf1ff;
+  }
+
+  .tab-text {
+    font-size: 27rpx;
+    color: #6b6b73;
+  }
+
+  .tab-text-active {
+    font-size: 27rpx;
+    color: #2f6be6;
+    font-weight: 600;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 0 24rpx;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    overflow: hidden;
+  }
+
+  .rec-row {
+    min-height: 108rpx;
+    padding: 20rpx 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .rec-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .rec-name {
+    font-size: 29rpx;
+    color: #222226;
+  }
+
+  .rec-sub {
+    margin-top: 8rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .rec-right {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .rec-unpaid {
+    font-size: 31rpx;
+    color: #e8474b;
+    font-weight: 600;
+  }
+
+  .rec-unit {
+    margin-left: 5rpx;
+    font-size: 21rpx;
+    color: #9a9aa0;
+  }
+
+  .bottom-space {
+    height: 40rpx;
+  }
+</style>

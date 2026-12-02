@@ -1,0 +1,854 @@
+<template>
+  <view class="page">
+    <view class="topbar">
+      <view class="search">
+        <input class="search-input" v-model="keyword" type="text" placeholder="搜索成员 / 项目"
+          placeholder-class="search-ph" confirm-type="search" />
+      </view>
+      <view class="batch-btn" @tap="toggleBatch">
+        <text class="batch-btn-text">{{ batchMode ? '完成' : '批量删除' }}</text>
+      </view>
+    </view>
+
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="sum-card">
+          <text class="sum-label">当前流水合计（元）</text>
+          <text class="sum-num">{{ money(sumAmount) }}</text>
+          <text class="sum-sub">共 {{ groups.length.toString() }} 天</text>
+        </view>
+
+        <view class="group" v-for="(g, gi) in groups" :key="gi">
+          <view class="group-head">
+            <text class="group-date">{{ g.date }}</text>
+            <text class="group-sum">合计 {{ money(g.dayTotal) }}{{ g.dayPay > 0 ? ' · 付款 -' + money(g.dayPay) : '' }}</text>
+          </view>
+          <view class="card">
+            <view class="flow-row" v-for="(e, ei) in g.entries" :key="ei" @tap="tapEntry(e)">
+              <view class="flow-left">
+                <view class="flow-line1">
+                  <view class="check" v-if="batchMode" :class="isChecked(e.recordId, e.memberId) ? 'check-on' : ''">
+                    <text class="check-text">{{ isChecked(e.recordId, e.memberId) ? '✓' : '' }}</text>
+                  </view>
+                  <text class="flow-member">{{ e.kind == 'pay' ? (e.memberName == '' ? '成员已删除' : e.memberName) : e.memberName }}</text>
+                  <text class="flow-type" v-if="e.kind == 'pay'">付款</text>
+                  <text class="flow-type" v-else>{{ typeText(e.workType) }}</text>
+                </view>
+                <text class="flow-sub" v-if="e.kind == 'pay'">{{ paySub(e) }}</text>
+                <text class="flow-sub" v-else>{{ workSub(e) }}</text>
+              </view>
+              <view class="flow-right">
+                <text class="flow-amount" :class="e.kind == 'pay' ? 'flow-amount-pay' : ''">
+                  {{ e.kind == 'pay' ? '-' + money(e.amount) : money(e.amount) }}
+                </text>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <view class="card" v-if="groups.length == 0">
+          <view class="empty-box">
+            <text class="empty-text">还没有记工记录，去「记一笔」吧</text>
+          </view>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view class="batch-bar" v-if="batchMode">
+      <view class="batch-action batch-cancel" @tap="toggleBatch">
+        <text class="batch-action-text batch-cancel-text">取消</text>
+      </view>
+      <view class="batch-action batch-delete" @tap="deleteSelected">
+        <text class="batch-action-text batch-delete-text">删除所选</text>
+      </view>
+    </view>
+
+    <view v-if="paySheetVisible" class="mask" @tap="closePaySheet">
+      <view class="sheet" @tap.stop="noop">
+        <view class="sheet-head">
+          <text class="sheet-cancel" @tap="closePaySheet">关闭</text>
+          <text class="sheet-title">付款明细</text>
+          <text class="sheet-placeholder"></text>
+        </view>
+        <view class="pay-body">
+          <view class="pay-line">
+            <text class="pay-label">金额</text>
+            <text class="pay-value">{{ money(payAmount) }} 元</text>
+          </view>
+          <view class="pay-line">
+            <text class="pay-label">姓名</text>
+            <text class="pay-value">{{ payMember == '' ? '成员已删除' : payMember }}</text>
+          </view>
+          <view class="pay-line">
+            <text class="pay-label">项目</text>
+            <text class="pay-value">{{ payProject == '' ? '未选项目' : payProject }}</text>
+          </view>
+          <view class="pay-line">
+            <text class="pay-label">付款日期</text>
+            <text class="pay-value">{{ payDate }}</text>
+          </view>
+          <view class="pay-line">
+            <text class="pay-label">名目</text>
+            <text class="pay-value">{{ payItem == '' ? '工资' : payItem }}</text>
+          </view>
+          <view class="pay-line">
+            <text class="pay-label">方式</text>
+            <text class="pay-value">{{ payMethod == '' ? '无' : payMethod }}</text>
+          </view>
+          <view class="pay-line">
+            <text class="pay-label">备注</text>
+            <text class="pay-value">{{ payRemark == '' ? '无' : payRemark }}</text>
+          </view>
+          <view class="pay-line">
+            <text class="pay-label">记录时间</text>
+            <text class="pay-value">{{ payCreated }}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref, computed } from 'vue'
+  import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
+  import { apiGet, apiPost, jNum, jStr, jArr, money as apiMoney, numText as apiNumText, checkAuth } from '@/utils/api.uts'
+
+  class FlowItem {
+    recordId: number = 0
+    memberId: number = 0
+    memberName: string = ''
+    projectName: string = ''
+    date: string = ''
+    workType: string = ''
+    attendance: string = ''
+    workQty: number = 0
+    overtime: number = 0
+    amount: number = 0
+  }
+
+  class PayItem {
+    id: number = 0
+    memberName: string = ''
+    projectName: string = ''
+    amount: number = 0
+    payDate: string = ''
+    remark: string = ''
+    itemName: string = ''
+    payMethod: string = ''
+    createdAt: string = ''
+  }
+
+  class Entry {
+    kind: string = 'work'
+    recordId: number = 0
+    memberId: number = 0
+    memberName: string = ''
+    projectName: string = ''
+    date: string = ''
+    workType: string = ''
+    attendance: string = ''
+    workQty: number = 0
+    overtime: number = 0
+    amount: number = 0
+    payId: number = 0
+    itemName: string = ''
+    payMethod: string = ''
+    remark: string = ''
+    createdAt: string = ''
+  }
+
+  class DayGroup {
+    date: string = ''
+    entries: Entry[] = []
+    dayTotal: number = 0
+    dayPay: number = 0
+  }
+
+  class CheckedRow {
+    recordId: number = 0
+    memberId: number = 0
+  }
+
+  const flows = ref<FlowItem[]>([])
+  const pays = ref<PayItem[]>([])
+  const checkedRows = ref<CheckedRow[]>([])
+  const keyword = ref('')
+  const batchMode = ref(false)
+  const paySheetVisible = ref(false)
+  const payAmount = ref(0)
+  const payMember = ref('')
+  const payProject = ref('')
+  const payDate = ref('')
+  const payItem = ref('')
+  const payMethod = ref('')
+  const payRemark = ref('')
+  const payCreated = ref('')
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  const groups = computed<DayGroup[]>(() => {
+    const gs: DayGroup[] = []
+    const kw = keyword.value.trim().toLowerCase()
+    for (let i = 0; i < flows.value.length; i++) {
+      const f = flows.value[i]
+      if (kw != '') {
+        const mn = f.memberName.toLowerCase()
+        const pn = f.projectName.toLowerCase()
+        if (mn.indexOf(kw) < 0 && pn.indexOf(kw) < 0) {
+          continue
+        }
+      }
+      let gi = -1
+      for (let k = 0; k < gs.length; k++) {
+        if (gs[k].date == f.date) {
+          gi = k
+          break
+        }
+      }
+      if (gi < 0) {
+        const ng = new DayGroup()
+        ng.date = f.date
+        gs.push(ng)
+        gi = gs.length - 1
+      }
+      const e = new Entry()
+      e.kind = 'work'
+      e.recordId = f.recordId
+      e.memberId = f.memberId
+      e.memberName = f.memberName
+      e.projectName = f.projectName
+      e.date = f.date
+      e.workType = f.workType
+      e.attendance = f.attendance
+      e.workQty = f.workQty
+      e.overtime = f.overtime
+      e.amount = f.amount
+      gs[gi].entries.push(e)
+      gs[gi].dayTotal += f.amount
+    }
+    for (let i = 0; i < pays.value.length; i++) {
+      const p = pays.value[i]
+      if (kw != '') {
+        const mn = p.memberName.toLowerCase()
+        const pn = p.projectName.toLowerCase()
+        if (mn.indexOf(kw) < 0 && pn.indexOf(kw) < 0) {
+          continue
+        }
+      }
+      let gi = -1
+      for (let k = 0; k < gs.length; k++) {
+        if (gs[k].date == p.payDate) {
+          gi = k
+          break
+        }
+      }
+      if (gi < 0) {
+        const ng = new DayGroup()
+        ng.date = p.payDate
+        gs.push(ng)
+        gi = gs.length - 1
+      }
+      const e = new Entry()
+      e.kind = 'pay'
+      e.payId = p.id
+      e.memberName = p.memberName
+      e.projectName = p.projectName
+      e.date = p.payDate
+      e.amount = p.amount
+      e.itemName = p.itemName
+      e.payMethod = p.payMethod
+      e.remark = p.remark
+      e.createdAt = p.createdAt
+      gs[gi].entries.push(e)
+      gs[gi].dayPay += p.amount
+    }
+    // 日期倒序
+    for (let a = 0; a < gs.length; a++) {
+      for (let b = 0; b < gs.length - 1 - a; b++) {
+        if (gs[b].date < gs[b + 1].date) {
+          const tmp = gs[b]
+          gs[b] = gs[b + 1]
+          gs[b + 1] = tmp
+        }
+      }
+    }
+    return gs
+  })
+
+  const sumAmount = computed<number>(() => {
+    let s = 0
+    for (let i = 0; i < flows.value.length; i++) {
+      s += flows.value[i].amount
+    }
+    return s
+  })
+
+  function money(n: number): string {
+    return apiMoney(n)
+  }
+
+  function numText(n: number): string {
+    return apiNumText(n)
+  }
+
+  function typeText(t: string): string {
+    if (t == 'hour') {
+      return '小时工'
+    }
+    if (t == 'piece') {
+      return '计量/件'
+    }
+    if (t == 'short') {
+      return '短工'
+    }
+    return '点工'
+  }
+
+  function workSub(e: Entry): string {
+    let att = numText(e.workQty) + '个工'
+    if (e.workType == 'hour' || e.attendance == 'hour') {
+      att = numText(e.workQty) + '小时'
+    } else if (e.workQty == 1) {
+      att = '1个工'
+    } else if (e.workQty == 0.5) {
+      att = '0.5个工'
+    } else if (e.workQty == 0) {
+      att = '休息'
+    }
+    let s = typeText(e.workType) + ' · 上班：' + att
+    if (e.workType != 'hour') {
+      s += ' · 加班：' + numText(e.overtime) + '小时'
+    }
+    if (e.projectName != '') {
+      s += ' · ' + e.projectName
+    }
+    return s
+  }
+
+  function paySub(e: Entry): string {
+    let s = e.projectName == '' ? '未选项目' : e.projectName
+    if (e.itemName != '') {
+      s += ' · ' + e.itemName
+    }
+    if (e.payMethod != '') {
+      s += ' · ' + e.payMethod
+    }
+    if (e.remark != '') {
+      s += ' · ' + e.remark
+    }
+    return s
+  }
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function loadList() {
+    apiGet('/admin/record_api.php?action=flow_list&limit=200', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: FlowItem[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const f = new FlowItem()
+        f.recordId = jNum(o, 'record_id')
+        f.memberId = jNum(o, 'member_id')
+        f.memberName = jStr(o, 'member_name')
+        f.projectName = jStr(o, 'project_name')
+        f.date = jStr(o, 'work_date')
+        f.workType = jStr(o, 'work_type')
+        f.attendance = jStr(o, 'attendance')
+        f.workQty = jNum(o, 'work_qty')
+        f.overtime = jNum(o, 'overtime')
+        f.amount = jNum(o, 'amount')
+        list.push(f)
+      }
+      flows.value = list
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function loadPays() {
+    apiGet('/admin/stat_api.php?action=payment_records', null, (body) => {
+      const list: PayItem[] = []
+      if (jNum(body, 'code') == 0) {
+        const arr = jArr(body, 'data')
+        for (let i = 0; i < arr.length; i++) {
+          const o = arr[i]
+          const p = new PayItem()
+          p.id = jNum(o, 'id')
+          p.memberName = jStr(o, 'member_name')
+          p.projectName = jStr(o, 'project_name')
+          p.amount = jNum(o, 'amount')
+          p.payDate = jStr(o, 'pay_date')
+          p.remark = jStr(o, 'remark')
+          p.itemName = jStr(o, 'item_name')
+          p.payMethod = jStr(o, 'pay_method')
+          p.createdAt = jStr(o, 'created_at')
+          list.push(p)
+        }
+      }
+      pays.value = list
+    }, (msg) => {
+    })
+  }
+
+  function loadAll() {
+    loadList()
+    loadPays()
+  }
+
+  onShow(() => {
+    loadAll()
+  })
+
+  onPullDownRefresh(() => {
+    loadAll()
+    setTimeout(() => {
+      uni.stopPullDownRefresh()
+    }, 800)
+  })
+
+  function noop() {
+  }
+
+  function appendChecked(list: CheckedRow[], item: CheckedRow): CheckedRow[] {
+    const next: CheckedRow[] = []
+    for (let i = 0; i < list.length; i++) {
+      next.push(list[i])
+    }
+    next.push(item)
+    return next
+  }
+
+  function isChecked(recordId: number, memberId: number): boolean {
+    for (let i = 0; i < checkedRows.value.length; i++) {
+      const c = checkedRows.value[i]
+      if (c.recordId == recordId && c.memberId == memberId) {
+        return true
+      }
+    }
+    return false
+  }
+
+  function markChecked(recordId: number, memberId: number, on: boolean) {
+    if (on) {
+      const item = new CheckedRow()
+      item.recordId = recordId
+      item.memberId = memberId
+      checkedRows.value = appendChecked(checkedRows.value, item)
+    } else {
+      const next: CheckedRow[] = []
+      for (let i = 0; i < checkedRows.value.length; i++) {
+        const c = checkedRows.value[i]
+        if (!(c.recordId == recordId && c.memberId == memberId)) {
+          next.push(c)
+        }
+      }
+      checkedRows.value = next
+    }
+  }
+
+  function toggleBatch() {
+    batchMode.value = !batchMode.value
+    if (!batchMode.value) {
+      checkedRows.value = []
+    }
+  }
+
+  function tapEntry(e: Entry) {
+    if (batchMode.value) {
+      if (e.kind == 'pay') {
+        return
+      }
+      markChecked(e.recordId, e.memberId, !isChecked(e.recordId, e.memberId))
+      return
+    }
+    if (e.kind == 'pay') {
+      payAmount.value = e.amount
+      payMember.value = e.memberName
+      payProject.value = e.projectName
+      payDate.value = e.date
+      payItem.value = e.itemName
+      payMethod.value = e.payMethod
+      payRemark.value = e.remark
+      payCreated.value = e.createdAt
+      paySheetVisible.value = true
+      return
+    }
+    uni.setStorageSync('detail_record_id', e.recordId)
+    uni.setStorageSync('detail_member_id', e.memberId)
+    uni.navigateTo({
+      url: '/pages/flow-detail/flow-detail'
+    })
+  }
+
+  function closePaySheet() {
+    paySheetVisible.value = false
+  }
+
+  function deleteNext(index: number, total: number) {
+    if (index >= total) {
+      showToast('已删除')
+      batchMode.value = false
+      checkedRows.value = []
+      loadAll()
+      return
+    }
+    const c = checkedRows.value[index]
+    const params: UTSJSONObject = {
+      id: c.recordId,
+      member_id: c.memberId
+    }
+    apiPost('/admin/record_api.php?action=delete', params, (body) => {
+      deleteNext(index + 1, total)
+    }, (msg) => {
+      deleteNext(index + 1, total)
+    })
+  }
+
+  function deleteSelected() {
+    if (checkedRows.value.length == 0) {
+      showToast('请先勾选流水')
+      return
+    }
+    deleteNext(0, checkedRows.value.length)
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .topbar {
+    padding: 16rpx 24rpx;
+    background-color: #ffffff;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .search {
+    flex: 1;
+    height: 72rpx;
+    border-radius: 36rpx;
+    background-color: #f4f5f7;
+    padding: 0 24rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .search-input {
+    flex: 1;
+    height: 72rpx;
+    font-size: 26rpx;
+    color: #222226;
+  }
+
+  .search-ph {
+    color: #b9b9bf;
+    font-size: 26rpx;
+  }
+
+  .batch-btn {
+    padding: 10rpx 6rpx 10rpx 20rpx;
+  }
+
+  .batch-btn-text {
+    font-size: 26rpx;
+    color: #2f6be6;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 20rpx 24rpx 0 24rpx;
+  }
+
+  .sum-card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    padding: 30rpx 32rpx;
+    margin-bottom: 20rpx;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sum-label {
+    font-size: 25rpx;
+    color: #9a9aa0;
+  }
+
+  .sum-num {
+    margin-top: 10rpx;
+    font-size: 52rpx;
+    color: #222226;
+    font-weight: 600;
+  }
+
+  .sum-sub {
+    margin-top: 8rpx;
+    font-size: 23rpx;
+    color: #9a9aa0;
+  }
+
+  .group {
+    margin-bottom: 8rpx;
+  }
+
+  .group-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16rpx 8rpx 12rpx 8rpx;
+  }
+
+  .group-date {
+    font-size: 26rpx;
+    color: #222226;
+    font-weight: 600;
+  }
+
+  .group-sum {
+    font-size: 23rpx;
+    color: #9a9aa0;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    overflow: hidden;
+    margin-bottom: 12rpx;
+  }
+
+  .flow-row {
+    padding: 22rpx 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .flow-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .flow-line1 {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .check {
+    width: 38rpx;
+    height: 38rpx;
+    border-radius: 8rpx;
+    border-width: 1rpx;
+    border-style: solid;
+    border-color: #c9ccd4;
+    margin-right: 14rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .check-on {
+    background-color: #2f6be6;
+    border-color: #2f6be6;
+  }
+
+  .check-text {
+    font-size: 24rpx;
+    color: #ffffff;
+  }
+
+  .flow-member {
+    font-size: 29rpx;
+    color: #222226;
+    font-weight: 500;
+  }
+
+  .flow-type {
+    margin-left: 12rpx;
+    font-size: 21rpx;
+    color: #2f6be6;
+    background-color: #eaf1ff;
+    padding: 3rpx 10rpx;
+    border-radius: 6rpx;
+  }
+
+  .flow-sub {
+    margin-top: 8rpx;
+    font-size: 23rpx;
+    color: #9a9aa0;
+  }
+
+  .flow-right {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .flow-amount {
+    font-size: 32rpx;
+    color: #222226;
+    font-weight: 600;
+  }
+
+  .flow-amount-pay {
+    color: #e8474b;
+  }
+
+  .empty-box {
+    padding: 50rpx 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .empty-text {
+    font-size: 26rpx;
+    color: #b3b3ba;
+  }
+
+  .bottom-space {
+    height: 180rpx;
+  }
+
+  .batch-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: #ffffff;
+    border-top-width: 1rpx;
+    border-top-style: solid;
+    border-top-color: #ededf0;
+    padding: 18rpx 24rpx 34rpx 24rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .batch-action {
+    flex: 1;
+    height: 86rpx;
+    border-radius: 14rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .batch-cancel {
+    border-width: 1rpx;
+    border-style: solid;
+    border-color: #d7dbe4;
+    margin-right: 14rpx;
+  }
+
+  .batch-delete {
+    background-color: #e8474b;
+  }
+
+  .batch-action-text {
+    font-size: 28rpx;
+    font-weight: 500;
+  }
+
+  .batch-cancel-text {
+    color: #4a4a52;
+  }
+
+  .batch-delete-text {
+    color: #ffffff;
+  }
+
+  .sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: #ffffff;
+    border-radius: 28rpx 28rpx 0 0;
+    padding-bottom: 40rpx;
+  }
+
+  .sheet-head {
+    padding: 30rpx 32rpx 16rpx 32rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .sheet-title {
+    font-size: 30rpx;
+    font-weight: 600;
+    color: #222226;
+  }
+
+  .sheet-cancel {
+    font-size: 27rpx;
+    color: #6b6b73;
+  }
+
+  .sheet-placeholder {
+    width: 60rpx;
+  }
+
+  .pay-body {
+    padding: 0 32rpx;
+  }
+
+  .pay-line {
+    min-height: 82rpx;
+    padding: 14rpx 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-top-width: 1rpx;
+    border-top-style: solid;
+    border-top-color: #f2f2f5;
+  }
+
+  .pay-label {
+    font-size: 26rpx;
+    color: #9a9aa0;
+  }
+
+  .pay-value {
+    font-size: 27rpx;
+    color: #222226;
+    text-align: right;
+  }
+</style>

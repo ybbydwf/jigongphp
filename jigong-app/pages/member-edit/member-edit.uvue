@@ -1,0 +1,786 @@
+<template>
+  <view class="page">
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="avatar-block">
+          <view class="avatar-box" @tap="tapAvatar">
+            <image class="avatar-img" v-if="avatarPath != ''" :src="imgSrc(avatarPath)" mode="aspectFill"></image>
+            <text class="avatar-char" v-else>{{ avatarChar }}</text>
+          </view>
+          <text class="avatar-tip">{{ memberId > 0 ? '点击更换头像' : '保存后可设置头像' }}</text>
+        </view>
+
+        <view class="card">
+          <view class="field">
+            <text class="field-label">姓名</text>
+            <input class="field-input" v-model="name" type="text" placeholder="请输入姓名" placeholder-class="input-ph"
+              confirm-type="next" :focus="focusKey == 'name'" @confirm="nextFocus('name')" />
+          </view>
+          <view class="field">
+            <text class="field-label">手机号</text>
+            <input class="field-input" v-model="phone" type="text" placeholder="选填，11 位手机号" placeholder-class="input-ph"
+              confirm-type="next" :focus="focusKey == 'phone'" @confirm="nextFocus('phone')" />
+          </view>
+          <view class="field">
+            <text class="field-label">工种</text>
+            <picker class="field-picker" :range="jobLabels" :value="jobIndex" @change="onPickJob">
+              <text class="field-value">{{ jobType == '' ? (jobLabels.length == 0 ? '还没有工种，请先去工资管理添加' : '请选择工种') : jobLabel }}</text>
+            </picker>
+          </view>
+          <view class="field">
+            <text class="field-label">身份证号</text>
+            <input class="field-input" v-model="idCard" type="text" placeholder="选填" placeholder-class="input-ph"
+              confirm-type="next" :focus="focusKey == 'id'" @confirm="nextFocus('id')" />
+          </view>
+          <view class="field">
+            <text class="field-label">银行卡号</text>
+            <input class="field-input" v-model="bankCard" type="text" placeholder="选填" placeholder-class="input-ph"
+              confirm-type="next" :focus="focusKey == 'bank'" @confirm="nextFocus('bank')" />
+          </view>
+          <view class="field">
+            <text class="field-label">开户行</text>
+            <input class="field-input" v-model="bankName" type="text" placeholder="如 农业银行朝阳支行" placeholder-class="input-ph"
+              confirm-type="next" :focus="focusKey == 'bankName'" @confirm="nextFocus('bankName')" />
+          </view>
+          <view class="field">
+            <text class="field-label">支付行号</text>
+            <input class="field-input" v-model="bankCode" type="text" placeholder="联行号 / 支行号" placeholder-class="input-ph"
+              confirm-type="next" :focus="focusKey == 'bankCode'" @confirm="nextFocus('bankCode')" />
+          </view>
+        </view>
+
+        <view class="card card-pad">
+          <text class="doc-title">证件照片</text>
+          <text class="doc-hint">按顺序上传：银行卡照片、身份证正面、身份证反面。</text>
+          <view class="docs">
+            <view class="doc-item">
+              <text class="doc-name">银行卡照片</text>
+              <view class="doc-box" @tap="pickPhoto('bank_card_photo')">
+                <image class="doc-img" v-if="photoBank != ''" :src="imgSrc(photoBank)" mode="aspectFill"></image>
+                <text class="doc-add" v-else>+</text>
+              </view>
+              <text class="doc-del" v-if="photoBank != ''" @tap="clearPhoto('bank_card_photo')">×</text>
+            </view>
+            <view class="doc-item">
+              <text class="doc-name">身份证正面</text>
+              <view class="doc-box" @tap="pickPhoto('id_card_front')">
+                <image class="doc-img" v-if="photoFront != ''" :src="imgSrc(photoFront)" mode="aspectFill"></image>
+                <text class="doc-add" v-else>+</text>
+              </view>
+              <text class="doc-del" v-if="photoFront != ''" @tap="clearPhoto('id_card_front')">×</text>
+            </view>
+            <view class="doc-item">
+              <text class="doc-name">身份证反面</text>
+              <view class="doc-box" @tap="pickPhoto('id_card_back')">
+                <image class="doc-img" v-if="photoBack != ''" :src="imgSrc(photoBack)" mode="aspectFill"></image>
+                <text class="doc-add" v-else>+</text>
+              </view>
+              <text class="doc-del" v-if="photoBack != ''" @tap="clearPhoto('id_card_back')">×</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="save-btn" @tap="save">
+          <text class="save-text">{{ saving ? '保存中…' : '保 存' }}</text>
+        </view>
+
+        <view class="delete-btn" v-if="memberId > 0 && !isDefault" @tap="openDelete">
+          <text class="delete-text">删除该成员</text>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view v-if="deleteVisible" class="mask" @tap="closeDelete">
+      <view class="dialog" @tap.stop="noop">
+        <text class="dialog-title">删除成员</text>
+        <text class="dialog-msg">删除后该成员不再出现在记工列表，确定删除吗？</text>
+        <view class="dialog-actions">
+          <view class="dlg-btn dlg-btn-first" @tap="closeDelete">
+            <text class="dlg-btn-text">取消</text>
+          </view>
+          <view class="dlg-btn dlg-btn-danger" @tap="doDelete">
+            <text class="dlg-btn-text dlg-btn-text-white">删除</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onLoad } from '@dcloudio/uni-app'
+  import { apiGet, apiPost, jNum, jStr, jArr, jBool, checkAuth, fullUrl, serverBase } from '@/utils/api.uts'
+
+  class JobRow {
+    name: string = ''
+    wage: number = 0
+  }
+
+  const memberId = ref(0)
+  const name = ref('')
+  const phone = ref('')
+  const jobType = ref('')
+  const jobLabel = ref('')
+  const idCard = ref('')
+  const bankCard = ref('')
+  const bankName = ref('')
+  const bankCode = ref('')
+  const avatarPath = ref('')
+  const avatarChar = ref('记')
+  const photoBank = ref('')
+  const photoFront = ref('')
+  const photoBack = ref('')
+  const isDefault = ref(false)
+  const jobs = ref<JobRow[]>([])
+  const jobLabels = ref<string[]>([])
+  const jobIndex = ref(0)
+  const focusKey = ref('')
+  const saving = ref(false)
+  const deleteVisible = ref(false)
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  function imgSrc(path: string): string {
+    return fullUrl(path)
+  }
+
+  function numText(n: number): string {
+    const r = Math.round(n * 100) / 100
+    if (r == Math.floor(r)) {
+      return Math.floor(r).toString()
+    }
+    return r.toString()
+  }
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function noop() {
+  }
+
+  function syncJobIndex() {
+    let idx = 0
+    let label = jobType.value
+    for (let i = 0; i < jobs.value.length; i++) {
+      if (jobs.value[i].name == jobType.value) {
+        idx = i
+        label = jobLabels.value[i]
+        break
+      }
+    }
+    jobIndex.value = idx
+    jobLabel.value = jobType.value == '' ? '' : label
+  }
+
+  function loadJobs() {
+    apiGet('/admin/job_api.php?action=list', null, (body) => {
+      if (jNum(body, 'code') != 0) {
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: JobRow[] = []
+      const labels: string[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const j = new JobRow()
+        j.name = jStr(o, 'name')
+        j.wage = jNum(o, 'wage')
+        list.push(j)
+        if (j.wage > 0) {
+          labels.push(j.name + '（' + numText(j.wage) + '元/天）')
+        } else {
+          labels.push(j.name)
+        }
+      }
+      jobs.value = list
+      jobLabels.value = labels
+      syncJobIndex()
+    }, (msg) => {
+    })
+  }
+
+  function loadMember() {
+    const id = memberId.value
+    if (id <= 0) {
+      return
+    }
+    apiGet('/admin/member_api.php?action=get&id=' + id, null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const d = body.get('data')
+      if (d == null) {
+        return
+      }
+      const o = d as UTSJSONObject
+      name.value = jStr(o, 'name')
+      phone.value = jStr(o, 'phone')
+      jobType.value = jStr(o, 'jobType')
+      idCard.value = jStr(o, 'idCard')
+      bankCard.value = jStr(o, 'bankCard')
+      bankName.value = jStr(o, 'bankName')
+      bankCode.value = jStr(o, 'bankCode')
+      photoBank.value = jStr(o, 'bankCardPhoto')
+      photoFront.value = jStr(o, 'idCardFront')
+      photoBack.value = jStr(o, 'idCardBack')
+      avatarPath.value = jStr(o, 'avatar')
+      isDefault.value = jBool(o, 'isDefault')
+      if (name.value != '') {
+        avatarChar.value = name.value.substring(0, 1)
+      }
+      syncJobIndex()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  onLoad((options) => {
+    const raw = uni.getStorageSync('member_edit_id')
+    let id = 0
+    if (raw != null && typeof raw == 'number') {
+      id = raw as number
+    }
+    memberId.value = id
+    loadJobs()
+    loadMember()
+  })
+
+  function onPickJob(e: UniPickerChangeEvent) {
+    const idx = e.detail.value as number
+    if (idx >= 0 && idx < jobs.value.length) {
+      jobIndex.value = idx
+      jobType.value = jobs.value[idx].name
+      jobLabel.value = jobLabels.value[idx]
+    }
+  }
+
+  function focusOrder(): string[] {
+    return ['name', 'phone', 'id', 'bank', 'bankName', 'bankCode']
+  }
+
+  function save() {
+    if (saving.value) {
+      return
+    }
+    const nm = name.value.trim()
+    const ph = phone.value.trim()
+    if (nm == '') {
+      showToast('请输入姓名')
+      focusKey.value = 'name'
+      return
+    }
+    if (ph != '' && ph.length != 11) {
+      showToast('手机号需为 11 位')
+      focusKey.value = 'phone'
+      return
+    }
+    const bankPhoto = photoBank.value
+    const frontPhoto = photoFront.value
+    const backPhoto = photoBack.value
+    const idVal = idCard.value.trim()
+    const cardVal = bankCard.value.trim()
+    const bnameVal = bankName.value.trim()
+    const bcodeVal = bankCode.value.trim()
+    let url = '/admin/member_api.php?action=add'
+    let params: UTSJSONObject = {
+      name: nm,
+      phone: ph,
+      job_type: jobType.value,
+      id_card: idVal,
+      bank_card: cardVal,
+      bank_name: bnameVal,
+      bank_code: bcodeVal,
+      bank_card_photo: bankPhoto,
+      id_card_front: frontPhoto,
+      id_card_back: backPhoto
+    }
+    if (memberId.value > 0) {
+      params = {
+        id: memberId.value,
+        name: nm,
+        phone: ph,
+        job_type: jobType.value,
+        id_card: idVal,
+        bank_card: cardVal,
+        bank_name: bnameVal,
+        bank_code: bcodeVal,
+        bank_card_photo: bankPhoto,
+        id_card_front: frontPhoto,
+        id_card_back: backPhoto
+      }
+      url = '/admin/member_api.php?action=update'
+    }
+    saving.value = true
+    apiPost(url, params, (body) => {
+      saving.value = false
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      showToast('已保存')
+      setTimeout(() => {
+        uni.navigateBack({})
+      }, 500)
+    }, (msg) => {
+      saving.value = false
+      showToast(msg)
+    })
+  }
+
+  function nextFocus(key: string) {
+    const order = focusOrder()
+    let idx = -1
+    for (let i = 0; i < order.length; i++) {
+      if (order[i] == key) {
+        idx = i
+      }
+    }
+    if (idx >= 0 && idx < order.length - 1) {
+      focusKey.value = order[idx + 1]
+    } else {
+      focusKey.value = ''
+      save()
+    }
+  }
+
+  function photoOf(key: string): string {
+    if (key == 'bank_card_photo') {
+      return photoBank.value
+    }
+    if (key == 'id_card_front') {
+      return photoFront.value
+    }
+    return photoBack.value
+  }
+
+  function setPhoto(key: string, val: string) {
+    if (key == 'bank_card_photo') {
+      photoBank.value = val
+    } else if (key == 'id_card_front') {
+      photoFront.value = val
+    } else {
+      photoBack.value = val
+    }
+  }
+
+  function uploadPhoto(key: string, filePath: string) {
+    const prev = photoOf(key)
+    let formData: UTSJSONObject = {
+      key: key,
+      prev: prev
+    }
+    if (memberId.value > 0) {
+      formData = {
+        id: memberId.value,
+        key: key,
+        prev: prev
+      }
+    }
+    uni.uploadFile({
+      url: serverBase() + '/admin/member_api.php?action=upload_photo',
+      filePath: filePath,
+      name: 'photo',
+      formData: formData,
+      success: (res) => {
+        let body: UTSJSONObject | null = null
+        try {
+          body = JSON.parse<UTSJSONObject>(res.data)
+        } catch (e) {
+          body = null
+        }
+        if (body != null && jNum(body, 'code') == 0) {
+          const d = body.get('data')
+          if (d != null) {
+            const o = d as UTSJSONObject
+            setPhoto(key, jStr(o, 'path'))
+            showToast('照片已上传，记得点保存')
+          }
+        } else {
+          showToast('上传失败')
+        }
+      },
+      fail: (err) => {
+        showToast('上传失败')
+      }
+    })
+  }
+
+  function pickPhoto(key: string) {
+    uni.chooseImage({
+      count: 1,
+      sizeType: ['compressed'],
+      success: (res) => {
+        const paths = res.tempFilePaths
+        if (paths.length == 0) {
+          return
+        }
+        uploadPhoto(key, paths[0])
+      },
+      fail: (err) => {
+      }
+    })
+  }
+
+  function clearPhoto(key: string) {
+    setPhoto(key, '')
+  }
+
+  function uploadAvatar(filePath: string) {
+    uni.uploadFile({
+      url: serverBase() + '/admin/member_api.php?action=upload_avatar&id=' + memberId.value,
+      filePath: filePath,
+      name: 'avatar',
+      success: (res) => {
+        let body: UTSJSONObject | null = null
+        try {
+          body = JSON.parse<UTSJSONObject>(res.data)
+        } catch (e) {
+          body = null
+        }
+        if (body != null && jNum(body, 'code') == 0) {
+          const d = body.get('data')
+          if (d != null) {
+            const o = d as UTSJSONObject
+            avatarPath.value = jStr(o, 'avatar')
+            showToast('头像已更新')
+          }
+        } else {
+          showToast('上传失败')
+        }
+      },
+      fail: (err) => {
+        showToast('上传失败')
+      }
+    })
+  }
+
+  function tapAvatar() {
+    if (memberId.value <= 0) {
+      showToast('请先保存成员，再设置头像')
+      return
+    }
+    uni.chooseImage({
+      count: 1,
+      sizeType: ['compressed'],
+      success: (res) => {
+        const paths = res.tempFilePaths
+        if (paths.length > 0) {
+          uploadAvatar(paths[0])
+        }
+      },
+      fail: (err) => {
+      }
+    })
+  }
+
+  function openDelete() {
+    deleteVisible.value = true
+  }
+
+  function closeDelete() {
+    deleteVisible.value = false
+  }
+
+  function doDelete() {
+    const params: UTSJSONObject = {
+      id: memberId.value
+    }
+    apiPost('/admin/member_api.php?action=delete', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        closeDelete()
+        return
+      }
+      deleteVisible.value = false
+      showToast('已删除')
+      setTimeout(() => {
+        uni.navigateBack({})
+      }, 500)
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 24rpx 24rpx 0 24rpx;
+  }
+
+  .avatar-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20rpx 0 30rpx 0;
+  }
+
+  .avatar-box {
+    width: 150rpx;
+    height: 150rpx;
+    border-radius: 75rpx;
+    background-color: #eaf1ff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .avatar-img {
+    width: 150rpx;
+    height: 150rpx;
+  }
+
+  .avatar-char {
+    font-size: 56rpx;
+    color: #2f6be6;
+    font-weight: 600;
+  }
+
+  .avatar-tip {
+    margin-top: 14rpx;
+    font-size: 23rpx;
+    color: #9a9aa0;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    margin-bottom: 20rpx;
+    overflow: hidden;
+  }
+
+  .card-pad {
+    padding: 26rpx 28rpx;
+  }
+
+  .field {
+    min-height: 96rpx;
+    padding: 0 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .field-label {
+    width: 150rpx;
+    font-size: 27rpx;
+    color: #222226;
+  }
+
+  .field-input {
+    flex: 1;
+    height: 96rpx;
+    font-size: 27rpx;
+    color: #222226;
+    text-align: right;
+  }
+
+  .field-picker {
+    flex: 1;
+    height: 96rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .field-value {
+    font-size: 26rpx;
+    color: #6b6b73;
+    text-align: right;
+  }
+
+  .input-ph {
+    color: #b9b9bf;
+    font-size: 26rpx;
+  }
+
+  .doc-title {
+    font-size: 28rpx;
+    color: #222226;
+    font-weight: 500;
+  }
+
+  .doc-hint {
+    margin-top: 8rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .docs {
+    margin-top: 18rpx;
+    display: flex;
+    flex-direction: row;
+  }
+
+  .doc-item {
+    flex: 1;
+    margin-right: 16rpx;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .doc-name {
+    font-size: 22rpx;
+    color: #6b6b73;
+    margin-bottom: 10rpx;
+  }
+
+  .doc-box {
+    width: 180rpx;
+    height: 130rpx;
+    border-radius: 12rpx;
+    border-width: 1rpx;
+    border-style: dashed;
+    border-color: #d7dbe4;
+    background-color: #fafbfc;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .doc-img {
+    width: 180rpx;
+    height: 130rpx;
+  }
+
+  .doc-add {
+    font-size: 46rpx;
+    color: #b0b0b6;
+  }
+
+  .doc-del {
+    margin-top: 8rpx;
+    font-size: 26rpx;
+    color: #e8474b;
+  }
+
+  .save-btn {
+    height: 90rpx;
+    border-radius: 16rpx;
+    background-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .save-text {
+    font-size: 30rpx;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .delete-btn {
+    margin-top: 20rpx;
+    height: 88rpx;
+    border-radius: 16rpx;
+    border-width: 1rpx;
+    border-style: solid;
+    border-color: #e8474b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .delete-text {
+    font-size: 28rpx;
+    color: #e8474b;
+  }
+
+  .bottom-space {
+    height: 60rpx;
+  }
+
+  .dialog {
+    width: 560rpx;
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    padding: 40rpx 32rpx 24rpx 32rpx;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dialog-title {
+    font-size: 31rpx;
+    color: #222226;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .dialog-msg {
+    margin-top: 18rpx;
+    font-size: 26rpx;
+    color: #6b6b73;
+    text-align: center;
+  }
+
+  .dialog-actions {
+    margin-top: 32rpx;
+    display: flex;
+    flex-direction: row;
+  }
+
+  .dlg-btn {
+    flex: 1;
+    height: 84rpx;
+    border-radius: 14rpx;
+    background-color: #f2f3f5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: 16rpx;
+  }
+
+  .dlg-btn-first {
+    margin-left: 0;
+  }
+
+  .dlg-btn-danger {
+    background-color: #e8474b;
+  }
+
+  .dlg-btn-text {
+    font-size: 28rpx;
+    color: #4a4a52;
+  }
+
+  .dlg-btn-text-white {
+    color: #ffffff;
+  }
+</style>

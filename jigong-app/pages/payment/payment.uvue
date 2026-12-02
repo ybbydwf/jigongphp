@@ -1,0 +1,1501 @@
+<template>
+  <view class="page">
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="sum-card">
+          <text class="sum-label">{{ by == 'records' ? '已付合计' : '未付' }}</text>
+          <text class="sum-num">{{ money(headTotal) }}</text>
+        </view>
+
+        <view class="tabs">
+          <view class="tab" :class="by == 'project' ? 'tab-active' : ''" @tap="switchBy('project')">
+            <text :class="by == 'project' ? 'tab-text-active' : 'tab-text'">按项目</text>
+          </view>
+          <view class="tab" :class="by == 'worker' ? 'tab-active' : ''" @tap="switchBy('worker')">
+            <text :class="by == 'worker' ? 'tab-text-active' : 'tab-text'">按工人</text>
+          </view>
+          <view class="tab" :class="by == 'records' ? 'tab-active' : ''" @tap="switchBy('records')">
+            <text :class="by == 'records' ? 'tab-text-active' : 'tab-text'">已付记录</text>
+          </view>
+        </view>
+
+        <view v-if="by != 'records'">
+          <view class="card" v-if="groups.length > 0">
+            <view class="group" v-for="(g, gi) in groups" :key="g.key">
+              <view class="group-head" @tap="toggleGroup(g.key)">
+                <view class="g-left">
+                  <text class="g-name">{{ g.name }}</text>
+                  <text class="g-sub">工钱 {{ money(g.earn) }} · 已付 {{ money(g.paid) }}</text>
+                </view>
+                <view class="g-right">
+                  <text class="g-unpaid">{{ money(g.unpaid) }}</text>
+                  <text class="g-unit">未付</text>
+                  <text class="g-arrow">{{ isOpen(g.key) ? '▴' : '▾' }}</text>
+                </view>
+              </view>
+              <view v-if="isOpen(g.key)">
+                <view class="child" v-for="(r, ri) in g.rows" :key="g.key + '-' + ri">
+                  <view class="c-left">
+                    <text class="c-name">{{ by == 'project' ? r.memberName : r.projectName }}</text>
+                    <text class="c-sub">工钱 {{ money(r.earn) }} · 已付 {{ money(r.paid) }} · 未付 {{ money(r.unpaid) }}</text>
+                  </view>
+                  <view class="c-right">
+                    <view class="c-btns" v-if="r.unpaid > 0.005">
+                      <view class="c-btn" @tap="openPay(r, false)">
+                        <text class="c-btn-text">部分付/借支</text>
+                      </view>
+                      <view class="c-btn c-btn-solid" @tap="openPay(r, true)">
+                        <text class="c-btn-text c-btn-text-white">全结清</text>
+                      </view>
+                    </view>
+                    <text class="c-paid" v-else-if="r.unpaid < -0.005">多付 {{ money(-r.unpaid) }}</text>
+                    <text class="c-paid" v-else>已结清</text>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </view>
+          <view class="card" v-else>
+            <view class="empty-box">
+              <text class="empty-text">暂无数据</text>
+            </view>
+          </view>
+        </view>
+
+        <view v-if="by == 'records'">
+          <view class="card" v-if="records.length > 0">
+            <view class="rec-row" v-for="(r, idx) in records" :key="r.id" @tap="openRecord(r)">
+              <view class="rec-left">
+                <view class="rec-line">
+                  <text class="rec-name">{{ r.memberName }}</text>
+                  <text class="rec-tag">{{ r.itemName }}</text>
+                </view>
+                <text class="rec-sub">{{ recSub(r) }}</text>
+              </view>
+              <view class="rec-right">
+                <text class="rec-amt">{{ money(r.amount) }}</text>
+                <text class="rec-unit">已付</text>
+              </view>
+            </view>
+          </view>
+          <view class="card" v-else>
+            <view class="empty-box">
+              <text class="empty-text">暂无数据</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view v-if="payVisible" class="mask" @tap="closePay">
+      <view class="sheet" @tap.stop="noop">
+        <view class="sheet-head">
+          <text class="sheet-cancel" @tap="closePay">取消</text>
+          <text class="sheet-title">{{ payTitle }}</text>
+          <text class="sheet-ok" @tap="submitPay">确定</text>
+        </view>
+        <view class="pay-form">
+          <view class="pay-amount-wrap">
+            <text class="yen">¥</text>
+            <input class="pay-amount" v-model="payAmount" type="digit" placeholder="0.00"
+              placeholder-class="input-ph" confirm-type="next" :focus="focusKey == 'amount'"
+              @input="onAmountInput" @confirm="nextFocus('amount')" />
+          </view>
+          <text class="pay-hint">{{ payHint }}</text>
+
+          <view class="form-line" @tap="openCal">
+            <text class="form-line-label">付款日期</text>
+            <view class="form-line-right">
+              <text class="form-line-value">{{ payDate }}</text>
+              <text class="form-line-arrow">▾</text>
+            </view>
+          </view>
+
+          <view class="chip-label">
+            <text class="chip-title">名目</text>
+            <view class="chip-mini-wrap">
+              <view class="chip-mini" @tap="openItemAdd">
+                <text class="chip-mini-text">+ 添加</text>
+              </view>
+              <view class="chip-mini" @tap="delCustomItem">
+                <text class="chip-mini-text">- 删除</text>
+              </view>
+            </view>
+          </view>
+          <view class="chips">
+            <view class="chip" v-for="(it, i) in itemList" :key="'it' + i" :class="selectedItem == it ? 'chip-on' : ''"
+              @tap="pickItem(it)">
+              <text :class="selectedItem == it ? 'chip-text-on' : 'chip-text'">{{ it }}</text>
+            </view>
+          </view>
+          <view class="item-add" v-if="itemAddVisible">
+            <input class="item-add-input" v-model="itemNew" type="text" placeholder="输入新名目"
+              placeholder-class="input-ph" confirm-type="done" :focus="itemAddVisible" @confirm="addCustomItem" />
+            <view class="item-add-btn" @tap="addCustomItem">
+              <text class="item-add-btn-text">添加</text>
+            </view>
+          </view>
+
+          <view class="chip-label">
+            <text class="chip-title">方式</text>
+          </view>
+          <view class="chips">
+            <view class="chip" v-for="(m, i) in methodList" :key="'m' + i" :class="selectedMethod == m ? 'chip-on' : ''"
+              @tap="pickMethod(m)">
+              <text :class="selectedMethod == m ? 'chip-text-on' : 'chip-text'">{{ m }}</text>
+            </view>
+          </view>
+
+          <view class="chip-label">
+            <text class="chip-title">备注</text>
+          </view>
+          <input class="pay-remark" v-model="payRemark" type="text" placeholder="选填，最多 200 字"
+            placeholder-class="input-ph" confirm-type="done" :focus="focusKey == 'remark'"
+            @confirm="nextFocus('remark')" />
+        </view>
+      </view>
+    </view>
+
+    <view v-if="calVisible" class="mask" @tap="closeCal">
+      <view class="cal-dialog" @tap.stop="noop">
+        <view class="cal-head">
+          <view class="cal-nav" @tap="calPrev">
+            <text class="cal-nav-text">‹</text>
+          </view>
+          <text class="cal-title">{{ calTitle }}</text>
+          <view class="cal-nav" @tap="calNext">
+            <text class="cal-nav-text">›</text>
+          </view>
+        </view>
+        <view class="cal-week">
+          <view class="cal-wd"><text class="cal-wd-text">日</text></view>
+          <view class="cal-wd"><text class="cal-wd-text">一</text></view>
+          <view class="cal-wd"><text class="cal-wd-text">二</text></view>
+          <view class="cal-wd"><text class="cal-wd-text">三</text></view>
+          <view class="cal-wd"><text class="cal-wd-text">四</text></view>
+          <view class="cal-wd"><text class="cal-wd-text">五</text></view>
+          <view class="cal-wd"><text class="cal-wd-text">六</text></view>
+        </view>
+        <view class="cal-grid">
+          <view class="cal-cell-wrap" v-for="(c, i) in calCells" :key="i">
+            <view v-if="c.empty" class="cal-cell"></view>
+            <view v-else class="cal-cell" :class="(c.selected ? 'cal-selected ' : '') + (c.today ? 'cal-today' : '')"
+              @tap="tapCalDay(c.day)">
+              <text :class="c.selected ? 'cal-num-selected' : (c.today ? 'cal-num-today' : 'cal-num')">{{ c.day }}</text>
+            </view>
+          </view>
+        </view>
+        <view class="cal-foot">
+          <text class="cal-foot-text">点击日期选择</text>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="detailVisible" class="mask" @tap="closeDetail">
+      <view class="sheet" @tap.stop="noop">
+        <view class="sheet-head">
+          <text class="sheet-cancel" @tap="closeDetail">关闭</text>
+          <text class="sheet-title">付款明细</text>
+          <text class="sheet-ok"></text>
+        </view>
+        <view class="detail-body">
+          <view class="detail-row">
+            <text class="detail-label">金额</text>
+            <text class="detail-value">{{ money(dAmount) }} 元</text>
+          </view>
+          <view class="detail-row">
+            <text class="detail-label">姓名</text>
+            <text class="detail-value">{{ dMember }}</text>
+          </view>
+          <view class="detail-row">
+            <text class="detail-label">项目</text>
+            <text class="detail-value">{{ dProject }}</text>
+          </view>
+          <view class="detail-row">
+            <text class="detail-label">日期</text>
+            <text class="detail-value">{{ dDate }}</text>
+          </view>
+          <view class="detail-row">
+            <text class="detail-label">名目</text>
+            <text class="detail-value">{{ dItem }}</text>
+          </view>
+          <view class="detail-row">
+            <text class="detail-label">方式</text>
+            <text class="detail-value">{{ dMethod }}</text>
+          </view>
+          <view class="detail-row">
+            <text class="detail-label">备注</text>
+            <text class="detail-value">{{ dRemark == '' ? '无' : dRemark }}</text>
+          </view>
+          <view class="detail-row">
+            <text class="detail-label">记录时间</text>
+            <text class="detail-value">{{ dCreated }}</text>
+          </view>
+        </view>
+        <view class="detail-actions">
+          <view class="detail-del" @tap="askDeleteRecord">
+            <text class="detail-del-text">删除</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="confirmVisible" class="mask" @tap="closeConfirm">
+      <view class="dialog" @tap.stop="noop">
+        <text class="dialog-title">提示</text>
+        <text class="dialog-text">确定删除这条付款记录吗？删除后未付金额会相应增加。</text>
+        <view class="dialog-actions">
+          <view class="dlg-btn" @tap="closeConfirm">
+            <text class="dlg-btn-text">取消</text>
+          </view>
+          <view class="dlg-btn dlg-btn-primary" @tap="doDeleteRecord">
+            <text class="dlg-btn-text dlg-btn-text-white">删除</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onShow } from '@dcloudio/uni-app'
+  import { apiGet, apiPost, jNum, jStr, jObj, jArr, money as apiMoney, todayStr, checkAuth, s2d } from '@/utils/api.uts'
+
+  class CalDay {
+    day: number = 0
+    empty: boolean = false
+    selected: boolean = false
+    today: boolean = false
+  }
+
+  class TreeRow {
+    memberId: number = 0
+    memberName: string = ''
+    isDefault: number = 0
+    projectId: number = 0
+    projectName: string = ''
+    earn: number = 0
+    paid: number = 0
+    unpaid: number = 0
+  }
+
+  class PayGroup {
+    key: string = ''
+    name: string = ''
+    rows: TreeRow[] = []
+    earn: number = 0
+    paid: number = 0
+    unpaid: number = 0
+  }
+
+  class PayRec {
+    id: number = 0
+    memberName: string = ''
+    projectName: string = ''
+    amount: number = 0
+    payDate: string = ''
+    remark: string = ''
+    itemName: string = ''
+    payMethod: string = ''
+    createdAt: string = ''
+  }
+
+  const by = ref('worker')
+  const headTotal = ref(0)
+  const treeRows = ref<TreeRow[]>([])
+  const groups = ref<PayGroup[]>([])
+  const records = ref<PayRec[]>([])
+  const expandedKeys = ref<string[]>([])
+
+  const payVisible = ref(false)
+  const payTitle = ref('')
+  const payHint = ref('')
+  const payTargetMemberId = ref(0)
+  const payTargetProjectId = ref(0)
+  const payTargetUnpaid = ref(0)
+  const payAmount = ref('')
+  const lastPayAmount = ref('')
+  const payDate = ref(todayStr())
+  const payRemark = ref('')
+  const paying = ref(false)
+  const focusKey = ref('')
+
+  const builtinItems: string[] = ['工资', '生活费', '补贴', '奖励', '其他']
+  const methodList: string[] = ['微信', '支付宝', '银行转账', '支票', '现金', '其他']
+  const customItems = ref<string[]>([])
+  const itemList = ref<string[]>([])
+  const selectedItem = ref('工资')
+  const selectedMethod = ref('银行转账')
+  const itemAddVisible = ref(false)
+  const itemNew = ref('')
+
+  const detailVisible = ref(false)
+  const detailId = ref(0)
+  const dAmount = ref(0)
+  const dMember = ref('')
+  const dProject = ref('')
+  const dDate = ref('')
+  const dItem = ref('')
+  const dMethod = ref('')
+  const dRemark = ref('')
+  const dCreated = ref('')
+
+  const confirmVisible = ref(false)
+  const calVisible = ref(false)
+  const calYear = ref(2026)
+  const calMonth = ref(12)
+  const calTitle = ref('')
+  const calCells = ref<CalDay[]>([])
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  function money(n: number): string {
+    return apiMoney(n)
+  }
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function noop() {
+  }
+
+  function isOpen(key: string): boolean {
+    for (let i = 0; i < expandedKeys.value.length; i++) {
+      if (expandedKeys.value[i] == key) {
+        return true
+      }
+    }
+    return false
+  }
+
+  function toggleGroup(key: string) {
+    const out: string[] = []
+    let found = false
+    for (let i = 0; i < expandedKeys.value.length; i++) {
+      const k = expandedKeys.value[i]
+      if (k == key) {
+        found = true
+      } else {
+        out.push(k)
+      }
+    }
+    if (!found) {
+      out.push(key)
+    }
+    expandedKeys.value = out
+  }
+
+  function buildGroups() {
+    const result: PayGroup[] = []
+    const keys: string[] = []
+    for (let i = 0; i < treeRows.value.length; i++) {
+      const r = treeRows.value[i]
+      let key = ''
+      let gname = ''
+      if (by.value == 'project') {
+        if (r.projectId == 0) {
+          continue
+        }
+        key = 'p' + r.projectId.toString()
+        gname = r.projectName
+      } else {
+        key = 'm' + r.memberId.toString()
+        gname = r.memberName
+      }
+      let idx = -1
+      for (let j = 0; j < keys.length; j++) {
+        if (keys[j] == key) {
+          idx = j
+          break
+        }
+      }
+      if (idx < 0) {
+        const g = new PayGroup()
+        g.key = key
+        g.name = gname
+        result.push(g)
+        keys.push(key)
+        idx = result.length - 1
+      }
+      const g = result[idx]
+      g.rows.push(r)
+      g.earn += r.earn
+      g.paid += r.paid
+      g.unpaid += r.unpaid
+    }
+    groups.value = result
+  }
+
+  function loadTree() {
+    apiGet('/admin/stat_api.php?action=payment_tree', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const data = jObj(body, 'data')
+      if (data == null) {
+        return
+      }
+      const arr = jArr(data, 'rows')
+      const list: TreeRow[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const r = new TreeRow()
+        r.memberId = jNum(o, 'member_id')
+        r.memberName = jStr(o, 'member_name')
+        r.isDefault = jNum(o, 'is_default')
+        r.projectId = jNum(o, 'project_id')
+        r.projectName = jStr(o, 'project_name')
+        r.earn = jNum(o, 'earn')
+        r.paid = jNum(o, 'paid')
+        r.unpaid = jNum(o, 'unpaid')
+        list.push(r)
+      }
+      treeRows.value = list
+      headTotal.value = jNum(data, 'total_unpaid')
+      expandedKeys.value = []
+      buildGroups()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function loadRecords() {
+    apiGet('/admin/stat_api.php?action=payment_records', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: PayRec[] = []
+      let total = 0
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const r = new PayRec()
+        r.id = jNum(o, 'id')
+        r.memberName = jStr(o, 'member_name')
+        r.projectName = jStr(o, 'project_name')
+        r.amount = jNum(o, 'amount')
+        r.payDate = jStr(o, 'pay_date')
+        r.remark = jStr(o, 'remark')
+        r.itemName = jStr(o, 'item_name')
+        r.payMethod = jStr(o, 'pay_method')
+        r.createdAt = jStr(o, 'created_at')
+        total += r.amount
+        list.push(r)
+      }
+      records.value = list
+      headTotal.value = total
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function loadCurrent() {
+    if (by.value == 'records') {
+      loadRecords()
+    } else {
+      loadTree()
+    }
+  }
+
+  function switchBy(v: string) {
+    by.value = v
+    expandedKeys.value = []
+    loadCurrent()
+  }
+
+  function recSub(r: PayRec): string {
+    let s = r.payDate
+    s += ' · ' + (r.projectName == '' ? '未选项目' : r.projectName)
+    if (r.payMethod != '') {
+      s += ' · ' + r.payMethod
+    }
+    if (r.remark != '') {
+      s += ' · ' + r.remark
+    }
+    return s
+  }
+
+  function splitPipe(s: string): string[] {
+    const out: string[] = []
+    let cur = ''
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charAt(i)
+      if (ch == '|') {
+        if (cur != '') {
+          out.push(cur)
+        }
+        cur = ''
+      } else {
+        cur += ch
+      }
+    }
+    if (cur != '') {
+      out.push(cur)
+    }
+    return out
+  }
+
+  function refreshItemList() {
+    const arr: string[] = []
+    for (let i = 0; i < builtinItems.length; i++) {
+      arr.push(builtinItems[i])
+    }
+    for (let i = 0; i < customItems.value.length; i++) {
+      arr.push(customItems.value[i])
+    }
+    itemList.value = arr
+  }
+
+  function saveCustomItems() {
+    let s = ''
+    for (let i = 0; i < customItems.value.length; i++) {
+      if (i > 0) {
+        s += '|'
+      }
+      s += customItems.value[i]
+    }
+    uni.setStorageSync('jg_pay_items', s)
+  }
+
+  function loadCustomItems() {
+    const raw = uni.getStorageSync('jg_pay_items')
+    if (raw != null && typeof raw == 'string') {
+      customItems.value = splitPipe(raw as string)
+    } else {
+      customItems.value = []
+    }
+    refreshItemList()
+  }
+
+  onShow(() => {
+    loadCustomItems()
+    loadCurrent()
+  })
+
+  function openPay(r: TreeRow, full: boolean) {
+    payTargetMemberId.value = r.memberId
+    payTargetProjectId.value = r.projectId
+    payTargetUnpaid.value = r.unpaid
+    payTitle.value = r.memberName + (r.projectId > 0 ? ' · ' + r.projectName : '')
+    payHint.value = '当前未付 ' + money(r.unpaid) + ' 元'
+    payAmount.value = full ? r.unpaid.toFixed(2) : ''
+    lastPayAmount.value = payAmount.value
+    payDate.value = todayStr()
+    payRemark.value = ''
+    selectedItem.value = '工资'
+    selectedMethod.value = '银行转账'
+    itemAddVisible.value = false
+    focusKey.value = full ? '' : 'amount'
+    payVisible.value = true
+  }
+
+  function closePay() {
+    payVisible.value = false
+  }
+
+  // 输入时实时校验：付款金额不允许超过未付金额，超出的输入不予接受
+  function onAmountInput(e: UniInputEvent) {
+    const v = e.detail.value
+    const n = s2d(v)
+    if (n > payTargetUnpaid.value + 0.005) {
+      payAmount.value = lastPayAmount.value
+      showToast('付款金额不能超过未付 ' + money(payTargetUnpaid.value) + ' 元')
+    } else {
+      lastPayAmount.value = v
+      payAmount.value = v
+    }
+  }
+
+  function pad2(n: number): string {
+    return n < 10 ? '0' + n.toString() : n.toString()
+  }
+
+  function buildCalCells() {
+    const list: CalDay[] = []
+    const y = calYear.value
+    const m = calMonth.value
+    const first = new Date(y, m - 1, 1)
+    const start = first.getDay()
+    const total = new Date(y, m, 0).getDate()
+    const today = todayStr()
+    calTitle.value = y.toString() + '年' + m.toString() + '月'
+    for (let i = 0; i < start; i++) {
+      const e = new CalDay()
+      e.empty = true
+      list.push(e)
+    }
+    const cur = payDate.value
+    for (let d = 1; d <= total; d++) {
+      const c = new CalDay()
+      c.day = d
+      const ds = y.toString() + '-' + pad2(m) + '-' + pad2(d)
+      c.today = ds == today
+      c.selected = ds == cur
+      list.push(c)
+    }
+    calCells.value = list
+  }
+
+  function openCal() {
+    const s = payDate.value
+    let y = 0
+    let m = 0
+    if (s.length >= 7) {
+      y = parseInt(s.substring(0, 4))
+      m = parseInt(s.substring(5, 7))
+    }
+    if (y <= 0 || m <= 0) {
+      const d = new Date()
+      y = d.getFullYear()
+      m = d.getMonth() + 1
+    }
+    calYear.value = y
+    calMonth.value = m
+    buildCalCells()
+    calVisible.value = true
+  }
+
+  function closeCal() {
+    calVisible.value = false
+  }
+
+  function calPrev() {
+    if (calMonth.value <= 1) {
+      calMonth.value = 12
+      calYear.value = calYear.value - 1
+    } else {
+      calMonth.value = calMonth.value - 1
+    }
+    buildCalCells()
+  }
+
+  function calNext() {
+    if (calMonth.value >= 12) {
+      calMonth.value = 1
+      calYear.value = calYear.value + 1
+    } else {
+      calMonth.value = calMonth.value + 1
+    }
+    buildCalCells()
+  }
+
+  function tapCalDay(day: number) {
+    payDate.value = calYear.value.toString() + '-' + pad2(calMonth.value) + '-' + pad2(day)
+    calVisible.value = false
+  }
+
+  function pickItem(it: string) {
+    selectedItem.value = it
+  }
+
+  function pickMethod(m: string) {
+    selectedMethod.value = m
+  }
+
+  function openItemAdd() {
+    itemNew.value = ''
+    itemAddVisible.value = true
+  }
+
+  function addCustomItem() {
+    const name = itemNew.value.trim()
+    if (name == '') {
+      showToast('请输入名目')
+      return
+    }
+    let exists = false
+    for (let i = 0; i < builtinItems.length; i++) {
+      if (builtinItems[i] == name) {
+        exists = true
+      }
+    }
+    for (let i = 0; i < customItems.value.length; i++) {
+      if (customItems.value[i] == name) {
+        exists = true
+      }
+    }
+    if (!exists) {
+      const arr: string[] = []
+      for (let i = 0; i < customItems.value.length; i++) {
+        arr.push(customItems.value[i])
+      }
+      arr.push(name)
+      customItems.value = arr
+      saveCustomItems()
+    }
+    selectedItem.value = name
+    itemAddVisible.value = false
+    refreshItemList()
+  }
+
+  function delCustomItem() {
+    let idx = -1
+    for (let i = 0; i < customItems.value.length; i++) {
+      if (customItems.value[i] == selectedItem.value) {
+        idx = i
+      }
+    }
+    if (idx < 0) {
+      showToast('系统名目不能删除')
+      return
+    }
+    const arr: string[] = []
+    for (let i = 0; i < customItems.value.length; i++) {
+      if (i != idx) {
+        arr.push(customItems.value[i])
+      }
+    }
+    customItems.value = arr
+    saveCustomItems()
+    selectedItem.value = '工资'
+    refreshItemList()
+    showToast('已删除名目')
+  }
+
+  // 底层：submitPay — 被 nextFocus 调用
+  function submitPay() {
+    if (paying.value) {
+      return
+    }
+    const amount = s2d(payAmount.value)
+    if (amount <= 0) {
+      showToast('请输入付款金额')
+      focusKey.value = 'amount'
+      return
+    }
+    if (amount > payTargetUnpaid.value + 0.005) {
+      showToast('付款金额不能超过未付 ' + money(payTargetUnpaid.value) + ' 元')
+      return
+    }
+    paying.value = true
+    const params: UTSJSONObject = {
+      member_id: payTargetMemberId.value,
+      project_id: payTargetProjectId.value,
+      amount: amount,
+      pay_date: payDate.value,
+      item_name: selectedItem.value,
+      pay_method: selectedMethod.value,
+      remark: payRemark.value.trim()
+    }
+    apiPost('/admin/stat_api.php?action=payment_add', params, (body) => {
+      paying.value = false
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      payVisible.value = false
+      showToast('付款成功')
+      loadCurrent()
+    }, (msg) => {
+      paying.value = false
+      showToast(msg)
+    })
+  }
+
+  // 上层：nextFocus — 调 submitPay
+  function nextFocus(key: string) {
+    if (key == 'amount') {
+      focusKey.value = 'remark'
+    } else {
+      focusKey.value = ''
+      submitPay()
+    }
+  }
+
+  function openRecord(r: PayRec) {
+    detailId.value = r.id
+    dAmount.value = r.amount
+    dMember.value = r.memberName
+    dProject.value = r.projectName == '' ? '未选项目' : r.projectName
+    dDate.value = r.payDate
+    dItem.value = r.itemName == '' ? '工资' : r.itemName
+    dMethod.value = r.payMethod
+    dRemark.value = r.remark
+    dCreated.value = r.createdAt
+    detailVisible.value = true
+  }
+
+  function closeDetail() {
+    detailVisible.value = false
+  }
+
+  function askDeleteRecord() {
+    confirmVisible.value = true
+  }
+
+  function closeConfirm() {
+    confirmVisible.value = false
+  }
+
+  function doDeleteRecord() {
+    confirmVisible.value = false
+    const params: UTSJSONObject = { id: detailId.value }
+    apiPost('/admin/stat_api.php?action=payment_delete', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      detailVisible.value = false
+      showToast('已删除')
+      loadRecords()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 24rpx 24rpx 0 24rpx;
+  }
+
+  .sum-card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    padding: 28rpx 32rpx;
+    margin-bottom: 20rpx;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .sum-label {
+    font-size: 25rpx;
+    color: #9a9aa0;
+  }
+
+  .sum-num {
+    margin-top: 8rpx;
+    font-size: 54rpx;
+    color: #e8474b;
+    font-weight: 600;
+  }
+
+  .tabs {
+    display: flex;
+    flex-direction: row;
+    background-color: #ffffff;
+    border-radius: 16rpx;
+    padding: 8rpx;
+    margin-bottom: 20rpx;
+  }
+
+  .tab {
+    flex: 1;
+    height: 72rpx;
+    border-radius: 12rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .tab-active {
+    background-color: #eaf1ff;
+  }
+
+  .tab-text {
+    font-size: 26rpx;
+    color: #6b6b73;
+  }
+
+  .tab-text-active {
+    font-size: 26rpx;
+    color: #2f6be6;
+    font-weight: 600;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    overflow: hidden;
+  }
+
+  .group {
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .group-head {
+    min-height: 110rpx;
+    padding: 20rpx 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .g-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .g-name {
+    font-size: 29rpx;
+    color: #222226;
+    font-weight: 500;
+  }
+
+  .g-sub {
+    margin-top: 8rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .g-right {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .g-unpaid {
+    font-size: 30rpx;
+    color: #e8474b;
+    font-weight: 600;
+  }
+
+  .g-unit {
+    margin-left: 5rpx;
+    font-size: 21rpx;
+    color: #9a9aa0;
+  }
+
+  .g-arrow {
+    margin-left: 14rpx;
+    font-size: 24rpx;
+    color: #9a9aa0;
+  }
+
+  .child {
+    padding: 18rpx 28rpx 18rpx 40rpx;
+    background-color: #fafbfd;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-top-width: 1rpx;
+    border-top-style: solid;
+    border-top-color: #f2f2f5;
+  }
+
+  .c-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .c-name {
+    font-size: 27rpx;
+    color: #222226;
+  }
+
+  .c-sub {
+    margin-top: 6rpx;
+    font-size: 21rpx;
+    color: #9a9aa0;
+  }
+
+  .c-right {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .c-btns {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .c-btn {
+    height: 56rpx;
+    padding: 0 16rpx;
+    margin-left: 10rpx;
+    border-radius: 10rpx;
+    border-width: 1rpx;
+    border-style: solid;
+    border-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .c-btn-solid {
+    background-color: #2f6be6;
+  }
+
+  .c-btn-text {
+    font-size: 22rpx;
+    color: #2f6be6;
+  }
+
+  .c-btn-text-white {
+    color: #ffffff;
+  }
+
+  .c-paid {
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .rec-row {
+    min-height: 104rpx;
+    padding: 20rpx 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .rec-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .rec-line {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .rec-name {
+    font-size: 28rpx;
+    color: #222226;
+  }
+
+  .rec-tag {
+    margin-left: 10rpx;
+    font-size: 20rpx;
+    color: #2f6be6;
+    background-color: #eaf1ff;
+    border-radius: 6rpx;
+    padding: 3rpx 10rpx;
+  }
+
+  .rec-sub {
+    margin-top: 6rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .rec-right {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .rec-amt {
+    font-size: 30rpx;
+    color: #34a853;
+    font-weight: 600;
+  }
+
+  .rec-unit {
+    margin-left: 5rpx;
+    font-size: 21rpx;
+    color: #9a9aa0;
+  }
+
+  .sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: #ffffff;
+    border-radius: 28rpx 28rpx 0 0;
+    padding-bottom: 30rpx;
+  }
+
+  .sheet-head {
+    height: 100rpx;
+    padding: 0 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .sheet-title {
+    font-size: 30rpx;
+    font-weight: 600;
+    color: #222226;
+  }
+
+  .sheet-cancel {
+    font-size: 28rpx;
+    color: #6b6b73;
+  }
+
+  .sheet-ok {
+    font-size: 28rpx;
+    color: #2f6be6;
+    font-weight: 500;
+  }
+
+  .pay-form {
+    padding: 0 32rpx 12rpx 32rpx;
+  }
+
+  .pay-amount-wrap {
+    padding: 12rpx 0;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #ececf0;
+  }
+
+  .yen {
+    font-size: 40rpx;
+    color: #222226;
+  }
+
+  .pay-amount {
+    flex: 1;
+    height: 90rpx;
+    margin-left: 12rpx;
+    font-size: 44rpx;
+    color: #222226;
+  }
+
+  .pay-hint {
+    margin-top: 10rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .form-line {
+    height: 88rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-top-width: 1rpx;
+    border-top-style: solid;
+    border-top-color: #f2f2f5;
+  }
+
+  .form-line-label {
+    font-size: 26rpx;
+    color: #6b6b73;
+  }
+
+  .form-line-value {
+    font-size: 26rpx;
+    color: #222226;
+  }
+
+  .form-line-right {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .form-line-arrow {
+    margin-left: 8rpx;
+    font-size: 22rpx;
+    color: #b0b0b6;
+  }
+
+  .cal-dialog {
+    width: 640rpx;
+    border-radius: 24rpx;
+    background-color: #ffffff;
+    padding: 18rpx 18rpx 14rpx 18rpx;
+  }
+
+  .cal-head {
+    height: 78rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .cal-nav {
+    width: 80rpx;
+    height: 78rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .cal-nav-text {
+    font-size: 38rpx;
+    color: #2f6be6;
+  }
+
+  .cal-title {
+    font-size: 30rpx;
+    color: #222226;
+    font-weight: 600;
+  }
+
+  .cal-week {
+    display: flex;
+    flex-direction: row;
+    padding: 0 4rpx 8rpx 4rpx;
+  }
+
+  .cal-wd {
+    flex: 1;
+    height: 42rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .cal-wd-text {
+    font-size: 21rpx;
+    color: #9a9aa0;
+  }
+
+  .cal-grid {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 4rpx;
+  }
+
+  .cal-cell-wrap {
+    width: 14.28%;
+    height: 78rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .cal-cell {
+    width: 64rpx;
+    height: 64rpx;
+    border-radius: 32rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .cal-selected {
+    background-color: #2f6be6;
+  }
+
+  .cal-today {
+    border-width: 1rpx;
+    border-style: solid;
+    border-color: #2f6be6;
+  }
+
+  .cal-num {
+    font-size: 26rpx;
+    color: #222226;
+  }
+
+  .cal-num-selected {
+    font-size: 26rpx;
+    color: #ffffff;
+    font-weight: 600;
+  }
+
+  .cal-num-today {
+    font-size: 26rpx;
+    color: #2f6be6;
+    font-weight: 600;
+  }
+
+  .cal-foot {
+    padding: 6rpx 0 2rpx 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .cal-foot-text {
+    font-size: 21rpx;
+    color: #b0b0b6;
+  }
+
+  .chip-label {
+    margin-top: 18rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .chip-title {
+    font-size: 25rpx;
+    color: #6b6b73;
+  }
+
+  .chip-mini-wrap {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .chip-mini {
+    margin-left: 18rpx;
+    padding: 4rpx 2rpx;
+  }
+
+  .chip-mini-text {
+    font-size: 22rpx;
+    color: #2f6be6;
+  }
+
+  .chips {
+    margin-top: 10rpx;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .chip {
+    margin: 8rpx 12rpx 0 0;
+    padding: 12rpx 22rpx;
+    border-radius: 30rpx;
+    background-color: #f2f4f8;
+  }
+
+  .chip-on {
+    background-color: #2f6be6;
+  }
+
+  .chip-text {
+    font-size: 24rpx;
+    color: #55555c;
+  }
+
+  .chip-text-on {
+    font-size: 24rpx;
+    color: #ffffff;
+  }
+
+  .item-add {
+    margin-top: 12rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .item-add-input {
+    flex: 1;
+    height: 70rpx;
+    border-radius: 10rpx;
+    background-color: #f7f8fa;
+    padding: 0 16rpx;
+    font-size: 26rpx;
+  }
+
+  .item-add-btn {
+    margin-left: 12rpx;
+    height: 70rpx;
+    padding: 0 24rpx;
+    border-radius: 10rpx;
+    background-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .item-add-btn-text {
+    font-size: 26rpx;
+    color: #ffffff;
+  }
+
+  .pay-remark {
+    margin-top: 10rpx;
+    height: 80rpx;
+    border-radius: 10rpx;
+    background-color: #f7f8fa;
+    padding: 0 16rpx;
+    font-size: 26rpx;
+  }
+
+  .input-ph {
+    color: #b9b9bf;
+    font-size: 26rpx;
+  }
+
+  .detail-body {
+    padding: 4rpx 32rpx 8rpx 32rpx;
+  }
+
+  .detail-row {
+    height: 82rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .detail-label {
+    font-size: 26rpx;
+    color: #6b6b73;
+  }
+
+  .detail-value {
+    font-size: 26rpx;
+    color: #222226;
+  }
+
+  .detail-actions {
+    padding: 18rpx 32rpx 10rpx 32rpx;
+  }
+
+  .detail-del {
+    height: 84rpx;
+    border-radius: 14rpx;
+    background-color: #fdecec;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .detail-del-text {
+    font-size: 28rpx;
+    color: #e8474b;
+  }
+
+  .bottom-space {
+    height: 40rpx;
+  }
+</style>

@@ -1,0 +1,202 @@
+<template>
+  <view class="page">
+    <view class="toolbar">
+      <text class="add-link" @tap="addJob">添加工种</text>
+    </view>
+
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="hint-card">
+          <text class="hint-text">按工种设置每天工资，成员记工时自动按所属工种计算工钱。</text>
+        </view>
+
+        <view class="card" v-if="jobs.length > 0">
+          <view class="job-row" v-for="(j, idx) in jobs" :key="j.id" @tap="openJob(j)">
+            <text class="job-name">{{ j.name }}</text>
+            <view class="job-right">
+              <text class="job-wage">{{ numText(j.wage) }} 元/天</text>
+              <view class="chev"></view>
+            </view>
+          </view>
+        </view>
+        <view class="card" v-else>
+          <view class="empty-box">
+            <text class="empty-text">还没有工种，点右上角添加</text>
+          </view>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onShow } from '@dcloudio/uni-app'
+  import { apiGet, jNum, jStr, jArr, checkAuth, numText as apiNumText } from '@/utils/api.uts'
+
+  class JobRow {
+    id: number = 0
+    name: string = ''
+    wage: number = 0
+    hours: number = 0
+  }
+
+  const jobs = ref<JobRow[]>([])
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  function numText(n: number): string {
+    return apiNumText(n)
+  }
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function loadJobs() {
+    apiGet('/admin/job_api.php?action=list', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: JobRow[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const j = new JobRow()
+        j.id = jNum(o, 'id')
+        j.name = jStr(o, 'name')
+        j.wage = jNum(o, 'wage')
+        j.hours = jNum(o, 'hours')
+        list.push(j)
+      }
+      jobs.value = list
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  onShow(() => {
+    loadJobs()
+  })
+
+  function addJob() {
+    uni.setStorageSync('wage_job_id', 0)
+    uni.navigateTo({
+      url: '/pages/wage-setting/wage-setting'
+    })
+  }
+
+  function openJob(j: JobRow) {
+    uni.setStorageSync('wage_job_id', j.id)
+    uni.navigateTo({
+      url: '/pages/wage-setting/wage-setting'
+    })
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .toolbar {
+    height: 76rpx;
+    padding: 0 28rpx;
+    background-color: #ffffff;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .add-link {
+    font-size: 27rpx;
+    color: #2f6be6;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 20rpx 24rpx 0 24rpx;
+  }
+
+  .hint-card {
+    background-color: #ffffff;
+    border-radius: 16rpx;
+    padding: 20rpx 24rpx;
+    margin-bottom: 18rpx;
+  }
+
+  .hint-text {
+    font-size: 23rpx;
+    color: #9a9aa0;
+    line-height: 36rpx;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    overflow: hidden;
+  }
+
+  .job-row {
+    min-height: 108rpx;
+    padding: 0 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .job-name {
+    font-size: 29rpx;
+    color: #222226;
+  }
+
+  .job-right {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .job-wage {
+    font-size: 26rpx;
+    color: #6b6b73;
+  }
+
+  .chev {
+    width: 16rpx;
+    height: 16rpx;
+    margin-left: 14rpx;
+    border-top-width: 3rpx;
+    border-top-style: solid;
+    border-top-color: #c8c8ce;
+    border-right-width: 3rpx;
+    border-right-style: solid;
+    border-right-color: #c8c8ce;
+  }
+
+  .bottom-space {
+    height: 40rpx;
+  }
+</style>

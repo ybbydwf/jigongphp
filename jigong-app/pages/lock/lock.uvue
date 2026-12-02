@@ -1,0 +1,270 @@
+<template>
+  <view class="lock-page">
+    <view class="glow glow-a"></view>
+    <view class="glow glow-b"></view>
+
+    <view class="brand">
+      <view class="logo-ring">
+        <image class="logo" src="/static/images/logo.png" mode="aspectFit"></image>
+      </view>
+      <text class="app-name">记 工</text>
+      <text class="app-slogan">每天记一笔，工钱不再糊涂</text>
+    </view>
+
+    <view class="verify-area">
+      <view class="verify-circle" @tap="doStartAuth">
+        <image class="verify-logo" src="/static/images/logo.png" mode="aspectFit"></image>
+      </view>
+      <text class="status-text">{{ statusText }}</text>
+    </view>
+
+    <view class="action-area">
+      <view class="btn-primary" @tap="doStartAuth">
+        <text class="btn-primary-text">指纹解锁</text>
+      </view>
+      <view class="btn-text" @tap="doGoLogin">
+        <text class="btn-text-label">使用账号密码登录</text>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onLoad } from '@dcloudio/uni-app'
+  import { getBool } from '@/utils/api.uts'
+
+  const statusText = ref('轻触验证指纹')
+  const busy = ref(false)
+  const checked = ref(false)
+
+  // 第 1 层：goNext — 不调任何其他内部函数（最底层）
+  function doGoNext() {
+    if (getBool('logged_in', false)) {
+      uni.switchTab({
+        url: '/pages/index/index'
+      })
+    } else {
+      uni.reLaunch({
+        url: '/pages/login/login'
+      })
+    }
+  }
+
+  // 第 2 层：startAuth — 调 goNext
+  function doStartAuth() {
+    if (busy.value) {
+      return
+    }
+    busy.value = true
+    statusText.value = '请验证指纹'
+    uni.startSoterAuthentication({
+      requestAuthModes: ['fingerPrint'],
+      challenge: 'jigong-app-lock',
+      authContent: '请验证指纹进入记工',
+      success: (res) => {
+        busy.value = false
+        statusText.value = '验证成功，正在进入'
+        doGoNext()
+      },
+      fail: (err) => {
+        busy.value = false
+        statusText.value = '指纹验证未通过，请重试'
+      }
+    })
+  }
+
+  // 第 3 层：checkEnrolled — 调 startAuth
+  function doCheckEnrolled() {
+    uni.checkIsSoterEnrolledInDevice({
+      checkAuthMode: 'fingerPrint',
+      success: (res) => {
+        if (!res.isEnrolled) {
+          statusText.value = '系统未录入指纹，请先在手机设置中录入'
+          return
+        }
+        if (!checked.value) {
+          checked.value = true
+          doStartAuth()
+        }
+      },
+      fail: (err) => {
+        statusText.value = '指纹状态检测失败，请使用账号密码登录'
+      }
+    })
+  }
+
+  // 第 4 层：checkSupport — 调 checkEnrolled
+  function doCheckSupport() {
+    uni.checkIsSupportSoterAuthentication({
+      success: (res) => {
+        let hasFp = false
+        const modes = res.supportMode
+        for (let i = 0; i < modes.length; i++) {
+          if (modes[i] == 'fingerPrint') {
+            hasFp = true
+          }
+        }
+        if (!hasFp) {
+          statusText.value = '本机不支持指纹识别，请使用账号密码登录'
+          return
+        }
+        doCheckEnrolled()
+      },
+      fail: (err) => {
+        statusText.value = '指纹检测失败，请使用账号密码登录'
+      }
+    })
+  }
+
+  function doGoLogin() {
+    uni.reLaunch({
+      url: '/pages/login/login'
+    })
+  }
+
+  onLoad((options) => {
+    setTimeout(() => {
+      const enabled = getBool('fp_enabled', true)
+      if (!enabled) {
+        doGoNext()
+        return
+      }
+      doCheckSupport()
+    }, 300)
+  })
+</script>
+
+<style>
+  .lock-page {
+    flex: 1;
+    background-color: #12224d;
+    padding: 120rpx 60rpx 80rpx 60rpx;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+  }
+
+  .glow {
+    position: absolute;
+    border-radius: 50%;
+    background-color: rgba(47, 107, 230, 0.28);
+  }
+
+  .glow-a {
+    width: 520rpx;
+    height: 520rpx;
+    left: -180rpx;
+    top: -140rpx;
+  }
+
+  .glow-b {
+    width: 420rpx;
+    height: 420rpx;
+    right: -140rpx;
+    bottom: 120rpx;
+    background-color: rgba(247, 149, 74, 0.18);
+  }
+
+  .brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .logo-ring {
+    width: 168rpx;
+    height: 168rpx;
+    border-radius: 44rpx;
+    background-color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .logo {
+    width: 108rpx;
+    height: 108rpx;
+  }
+
+  .app-name {
+    margin-top: 36rpx;
+    font-size: 56rpx;
+    color: #ffffff;
+    font-weight: 600;
+    letter-spacing: 8rpx;
+  }
+
+  .app-slogan {
+    margin-top: 16rpx;
+    font-size: 26rpx;
+    color: rgba(255, 255, 255, 0.62);
+  }
+
+  .verify-area {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .verify-circle {
+    width: 280rpx;
+    height: 280rpx;
+    border-radius: 140rpx;
+    border-width: 2rpx;
+    border-style: solid;
+    border-color: rgba(255, 255, 255, 0.35);
+    background-color: rgba(255, 255, 255, 0.06);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .verify-logo {
+    width: 120rpx;
+    height: 120rpx;
+  }
+
+  .status-text {
+    margin-top: 44rpx;
+    font-size: 27rpx;
+    color: rgba(255, 255, 255, 0.78);
+    text-align: center;
+  }
+
+  .action-area {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .btn-primary {
+    width: 100%;
+    height: 92rpx;
+    border-radius: 16rpx;
+    background-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .btn-primary-text {
+    font-size: 31rpx;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .btn-text {
+    margin-top: 28rpx;
+    padding: 10rpx 20rpx;
+  }
+
+  .btn-text-label {
+    font-size: 26rpx;
+    color: rgba(255, 255, 255, 0.7);
+  }
+</style>

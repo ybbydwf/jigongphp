@@ -1,0 +1,383 @@
+<template>
+  <view class="page">
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="card card-pad">
+          <text class="block-title">服务器地址</text>
+          <input class="input" v-model="serverInput" type="text" placeholder="http://192.168.1.118"
+            placeholder-class="input-ph" confirm-type="done" :focus="focusKey == 'server'"
+            @confirm="saveServer" />
+          <view class="save-btn" @tap="saveServer">
+            <text class="save-btn-text">保存服务器地址</text>
+          </view>
+          <text class="tip-text">App 内所有数据都从该地址读取</text>
+        </view>
+
+        <view class="card">
+          <view class="row" @tap="toggleFingerprint">
+            <view class="row-left">
+              <text class="row-label">指纹解锁</text>
+              <text class="row-sub">仅冷启动时验证指纹</text>
+            </view>
+            <view class="switch" :class="fpEnabled ? 'switch-on' : ''">
+              <view class="switch-dot" :class="fpEnabled ? 'switch-dot-on' : ''"></view>
+            </view>
+          </view>
+        </view>
+
+        <view class="card card-pad">
+          <text class="block-title">个人资料</text>
+          <input class="input" v-model="username" type="text" placeholder="用户名"
+            placeholder-class="input-ph" confirm-type="next" :focus="focusKey == 'username'"
+            @confirm="nextProfile('username')" />
+          <input class="input" v-model="phone" type="number" placeholder="手机号"
+            placeholder-class="input-ph" confirm-type="done" :focus="focusKey == 'phone'"
+            @confirm="nextProfile('phone')" />
+          <view class="save-btn" @tap="saveProfile">
+            <text class="save-btn-text">保存资料</text>
+          </view>
+        </view>
+
+        <view class="card card-pad">
+          <text class="block-title">修改密码</text>
+          <input class="input" v-model="oldPassword" :password="true" placeholder="原密码"
+            placeholder-class="input-ph" confirm-type="next" :focus="focusKey == 'old'"
+            @confirm="nextPassword('old')" />
+          <input class="input" v-model="newPassword" :password="true" placeholder="新密码（至少 6 位）"
+            placeholder-class="input-ph" confirm-type="next" :focus="focusKey == 'new'"
+            @confirm="nextPassword('new')" />
+          <input class="input" v-model="confirmPassword" :password="true" placeholder="确认新密码"
+            placeholder-class="input-ph" confirm-type="done" :focus="focusKey == 'confirm'"
+            @confirm="nextPassword('confirm')" />
+          <view class="save-btn" @tap="savePassword">
+            <text class="save-btn-text">修改密码</text>
+          </view>
+        </view>
+
+        <view class="card">
+          <view class="row">
+            <text class="row-label">版本</text>
+            <text class="row-value">v1.0.0</text>
+          </view>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onLoad } from '@dcloudio/uni-app'
+  import { apiPost, jNum, jStr, getStr, getBool, serverBase, setServer, checkAuth } from '@/utils/api.uts'
+
+  const serverInput = ref(serverBase())
+  const username = ref(getStr('user_name', ''))
+  const phone = ref(getStr('user_phone', ''))
+  const oldPassword = ref('')
+  const newPassword = ref('')
+  const confirmPassword = ref('')
+  const fpEnabled = ref(getBool('fp_enabled', true))
+  const focusKey = ref('')
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  onLoad((options) => {
+    serverInput.value = serverBase()
+    username.value = getStr('user_name', '')
+    phone.value = getStr('user_phone', '')
+    fpEnabled.value = getBool('fp_enabled', true)
+  })
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function saveServer() {
+    const url = serverInput.value.trim()
+    if (!url.startsWith('http://') && !url.startsWith('https://')) {
+      showToast('地址需以 http:// 或 https:// 开头')
+      focusKey.value = 'server'
+      return
+    }
+    setServer(url)
+    serverInput.value = serverBase()
+    focusKey.value = ''
+    showToast('服务器地址已保存')
+  }
+
+  function toggleFingerprint() {
+    if (fpEnabled.value) {
+      fpEnabled.value = false
+      uni.setStorageSync('fp_enabled', false)
+      showToast('已关闭指纹解锁')
+      return
+    }
+    uni.checkIsSupportSoterAuthentication({
+      success: (res) => {
+        let hasFp = false
+        for (let i = 0; i < res.supportMode.length; i++) {
+          if (res.supportMode[i] == 'fingerPrint') {
+            hasFp = true
+          }
+        }
+        if (!hasFp) {
+          showToast('本机不支持指纹识别')
+          return
+        }
+        uni.checkIsSoterEnrolledInDevice({
+          checkAuthMode: 'fingerPrint',
+          success: (enroll) => {
+            if (!enroll.isEnrolled) {
+              showToast('请先在系统设置中录入指纹')
+              return
+            }
+            fpEnabled.value = true
+            uni.setStorageSync('fp_enabled', true)
+            showToast('已开启指纹解锁')
+          },
+          fail: (err) => {
+            showToast('指纹状态检测失败')
+          }
+        })
+      },
+      fail: (err) => {
+        showToast('本机不支持指纹识别')
+      }
+    })
+  }
+
+  // 底层：saveProfile — 被 nextProfile 调用
+  function saveProfile() {
+    const name = username.value.trim()
+    const ph = phone.value.trim()
+    if (name == '') {
+      showToast('请输入用户名')
+      focusKey.value = 'username'
+      return
+    }
+    if (ph.length != 11) {
+      showToast('请输入 11 位手机号')
+      focusKey.value = 'phone'
+      return
+    }
+    const params: UTSJSONObject = {
+      username: name,
+      phone: ph
+    }
+    apiPost('/admin/profile_api.php?action=update', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      uni.setStorageSync('user_name', name)
+      uni.setStorageSync('user_phone', ph)
+      focusKey.value = ''
+      showToast('资料已保存')
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  // 上层：nextProfile — 调 saveProfile
+  function nextProfile(key: string) {
+    if (key == 'username') {
+      focusKey.value = 'phone'
+    } else {
+      focusKey.value = ''
+      saveProfile()
+    }
+  }
+
+  // 底层：savePassword — 被 nextPassword 调用
+  function savePassword() {
+    if (oldPassword.value == '') {
+      showToast('请输入原密码')
+      focusKey.value = 'old'
+      return
+    }
+    if (newPassword.value.length < 6) {
+      showToast('新密码至少 6 位')
+      focusKey.value = 'new'
+      return
+    }
+    if (newPassword.value != confirmPassword.value) {
+      showToast('两次输入的新密码不一致')
+      focusKey.value = 'confirm'
+      return
+    }
+    const params: UTSJSONObject = {
+      old: oldPassword.value,
+      new: newPassword.value
+    }
+    apiPost('/admin/profile_api.php?action=password', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      oldPassword.value = ''
+      newPassword.value = ''
+      confirmPassword.value = ''
+      focusKey.value = ''
+      showToast('密码已修改')
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  // 上层：nextPassword — 调 savePassword
+  function nextPassword(key: string) {
+    if (key == 'old') {
+      focusKey.value = 'new'
+    } else if (key == 'new') {
+      focusKey.value = 'confirm'
+    } else {
+      focusKey.value = ''
+      savePassword()
+    }
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 24rpx 24rpx 0 24rpx;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    margin-bottom: 20rpx;
+    overflow: hidden;
+  }
+
+  .card-pad {
+    padding: 26rpx 28rpx;
+  }
+
+  .block-title {
+    font-size: 28rpx;
+    color: #222226;
+    font-weight: 500;
+  }
+
+  .input {
+    margin-top: 18rpx;
+    height: 84rpx;
+    border-radius: 12rpx;
+    background-color: #f7f8fa;
+    padding: 0 22rpx;
+    font-size: 28rpx;
+    color: #222226;
+  }
+
+  .input-ph {
+    color: #b9b9bf;
+    font-size: 26rpx;
+  }
+
+  .save-btn {
+    margin-top: 22rpx;
+    height: 84rpx;
+    border-radius: 14rpx;
+    background-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .save-btn-text {
+    font-size: 28rpx;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .tip-text {
+    margin-top: 14rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .row {
+    min-height: 108rpx;
+    padding: 0 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .row-left {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .row-label {
+    font-size: 29rpx;
+    color: #222226;
+  }
+
+  .row-sub {
+    margin-top: 6rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .row-value {
+    font-size: 26rpx;
+    color: #9a9aa0;
+  }
+
+  .switch {
+    width: 92rpx;
+    height: 52rpx;
+    border-radius: 26rpx;
+    background-color: #e5e6ea;
+    padding: 4rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .switch-on {
+    background-color: #2f6be6;
+  }
+
+  .switch-dot {
+    width: 44rpx;
+    height: 44rpx;
+    border-radius: 22rpx;
+    background-color: #ffffff;
+  }
+
+  .switch-dot-on {
+    margin-left: 40rpx;
+  }
+
+  .bottom-space {
+    height: 50rpx;
+  }
+</style>

@@ -1,0 +1,265 @@
+<template>
+  <view class="login-page">
+    <view class="login-head">
+      <image class="login-logo" src="/static/images/logo.png" mode="aspectFit"></image>
+      <text class="login-title">记 工</text>
+      <text class="login-sub">每天记一笔，工钱不再糊涂</text>
+    </view>
+
+    <view class="login-card">
+      <view class="field">
+        <text class="field-label">账号</text>
+        <input class="field-input" v-model="account" type="text" placeholder="手机号 / 用户名"
+          placeholder-class="field-ph" confirm-type="next" :focus="focusField == 'account'"
+          @confirm="nextFrom('account')" />
+      </view>
+      <view class="field-line"></view>
+      <view class="field">
+        <text class="field-label">密码</text>
+        <input class="field-input" v-model="password" :password="true" placeholder="请输入密码"
+          placeholder-class="field-ph" confirm-type="done" :focus="focusField == 'password'"
+          @confirm="nextFrom('password')" />
+      </view>
+    </view>
+
+    <view class="login-btn" @tap="doLogin">
+      <text class="login-btn-text">{{ busy ? '登录中…' : '登 录' }}</text>
+    </view>
+
+    <view class="login-tip" @tap="openRegister">
+      <text class="login-tip-text">还没有账号？</text>
+      <text class="login-register-text">立即注册</text>
+    </view>
+
+    <view class="server-tip" @tap="openSettings">
+      <text class="server-text">服务器：{{ serverText }}</text>
+      <text class="server-change">修改</text>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onShow } from '@dcloudio/uni-app'
+  import { apiPost, jNum, jStr, jObj, serverBase } from '@/utils/api.uts'
+
+  const account = ref('')
+  const password = ref('')
+  const focusField = ref('')
+  const busy = ref(false)
+  const serverText = ref(serverBase())
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  onShow(() => {
+    serverText.value = serverBase()
+  })
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  // 第 1 层：doLogin — 最底层，被 nextFrom 调用
+  function doLogin() {
+    if (busy.value) {
+      return
+    }
+    const acc = account.value.trim()
+    const pwd = password.value
+    if (acc == '') {
+      showToast('请输入账号')
+      focusField.value = 'account'
+      return
+    }
+    if (pwd == '') {
+      showToast('请输入密码')
+      focusField.value = 'password'
+      return
+    }
+    busy.value = true
+    const params: UTSJSONObject = {
+      account: acc,
+      password: pwd
+    }
+    apiPost('/admin/auth_api.php?action=login', params, (body) => {
+      busy.value = false
+      const code = jNum(body, 'code')
+      if (code != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      uni.setStorageSync('logged_in', true)
+      const data = jObj(body, 'data')
+      if (data != null) {
+        uni.setStorageSync('user_name', jStr(data, 'username'))
+        uni.setStorageSync('user_phone', jStr(data, 'phone'))
+      } else {
+        uni.setStorageSync('user_name', acc)
+      }
+      uni.switchTab({
+        url: '/pages/index/index'
+      })
+    }, (msg) => {
+      busy.value = false
+      showToast(msg)
+    })
+  }
+
+  // 第 2 层：nextFrom — 调 doLogin
+  function nextFrom(field: string) {
+    if (field == 'account') {
+      focusField.value = 'password'
+    } else if (field == 'password') {
+      focusField.value = ''
+      doLogin()
+    }
+  }
+
+  function openSettings() {
+    uni.navigateTo({
+      url: '/pages/settings/settings'
+    })
+  }
+
+  function openRegister() {
+    uni.navigateTo({
+      url: '/pages/register/register'
+    })
+  }
+</script>
+
+<style>
+  .login-page {
+    flex: 1;
+    background-color: #ffffff;
+    padding: 120rpx 56rpx 60rpx 56rpx;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .login-head {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .login-logo {
+    width: 132rpx;
+    height: 132rpx;
+  }
+
+  .login-title {
+    margin-top: 28rpx;
+    font-size: 48rpx;
+    font-weight: 600;
+    color: #222226;
+    letter-spacing: 6rpx;
+  }
+
+  .login-sub {
+    margin-top: 14rpx;
+    font-size: 26rpx;
+    color: #9a9aa0;
+  }
+
+  .login-card {
+    margin-top: 72rpx;
+    background-color: #f7f8fa;
+    border-radius: 20rpx;
+    padding: 8rpx 28rpx;
+  }
+
+  .field {
+    height: 108rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .field-label {
+    width: 100rpx;
+    font-size: 29rpx;
+    color: #222226;
+  }
+
+  .field-input {
+    flex: 1;
+    height: 96rpx;
+    font-size: 29rpx;
+    color: #222226;
+  }
+
+  .field-ph {
+    color: #b9b9bf;
+    font-size: 28rpx;
+  }
+
+  .field-line {
+    height: 1rpx;
+    background-color: #ececf0;
+    margin-left: 100rpx;
+  }
+
+  .login-btn {
+    margin-top: 48rpx;
+    height: 94rpx;
+    border-radius: 16rpx;
+    background-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .login-btn-text {
+    font-size: 32rpx;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .login-tip {
+    margin-top: 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .login-tip-text {
+    font-size: 24rpx;
+    color: #9a9aa0;
+    text-align: center;
+  }
+
+  .login-register-text {
+    font-size: 24rpx;
+    color: #2f6be6;
+  }
+
+  .server-tip {
+    margin-top: auto;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    padding: 20rpx;
+  }
+
+  .server-text {
+    font-size: 23rpx;
+    color: #b0b0b6;
+  }
+
+  .server-change {
+    margin-left: 12rpx;
+    font-size: 23rpx;
+    color: #2f6be6;
+  }
+</style>

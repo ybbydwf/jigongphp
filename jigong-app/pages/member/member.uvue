@@ -1,0 +1,335 @@
+<template>
+  <view class="page">
+    <view class="searchbar">
+      <view class="search">
+        <input class="search-input" v-model="keyword" type="text" placeholder="姓名 / 手机号"
+          placeholder-class="search-ph" confirm-type="search" />
+      </view>
+    </view>
+
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="card" v-if="filtered.length > 0">
+          <view class="member-row" v-for="(m, idx) in filtered" :key="m.id" @tap="openMember(m)">
+            <image class="avatar" v-if="m.avatarUrl != ''" :src="m.avatarUrl" mode="aspectFill"></image>
+            <view class="avatar avatar-char" v-else>
+              <text class="avatar-char-text">{{ m.name == '' ? '记' : m.name.substring(0, 1) }}</text>
+            </view>
+            <view class="member-info">
+              <view class="member-line">
+                <text class="member-name">{{ m.name }}</text>
+                <text class="self-tag" v-if="m.isDefault">本人</text>
+              </view>
+              <text class="member-sub">{{ m.phone == '' ? '未填手机号' : m.phone }}</text>
+            </view>
+            <view class="member-tag">
+              <text class="tag-job">{{ m.jobType == '' ? '未设工种' : m.jobType }}</text>
+              <text class="tag-wage">{{ m.wage > 0 ? money(m.wage) + '元/天' : '未设工资' }}</text>
+            </view>
+            <view class="chev"></view>
+          </view>
+        </view>
+
+        <view class="card" v-else>
+          <view class="empty-box">
+            <text class="empty-text">{{ keyword == '' ? '还没有成员' : '没有找到匹配的成员' }}</text>
+          </view>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view class="bottom-bar">
+      <view class="add-btn" @tap="addMember">
+        <text class="add-btn-text">添加成员</text>
+      </view>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref, computed } from 'vue'
+  import { onShow } from '@dcloudio/uni-app'
+  import { apiGet, jNum, jStr, jArr, jBool, money as apiMoney, fullUrl, checkAuth } from '@/utils/api.uts'
+
+  class MemberRow {
+    id: number = 0
+    name: string = ''
+    phone: string = ''
+    jobType: string = ''
+    wage: number = 0
+    isDefault: boolean = false
+    avatarUrl: string = ''
+  }
+
+  const members = ref<MemberRow[]>([])
+  const keyword = ref('')
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  const filtered = computed<MemberRow[]>(() => {
+    const kw = keyword.value.trim().toLowerCase()
+    if (kw == '') {
+      return members.value
+    }
+    const list: MemberRow[] = []
+    for (let i = 0; i < members.value.length; i++) {
+      const m = members.value[i]
+      if (m.name.toLowerCase().indexOf(kw) >= 0 || m.phone.indexOf(kw) >= 0) {
+        list.push(m)
+      }
+    }
+    return list
+  })
+
+  function money(n: number): string {
+    return apiMoney(n)
+  }
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function loadList() {
+    apiGet('/admin/member_api.php?action=list', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: MemberRow[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const avatar = jStr(o, 'avatar')
+        const m = new MemberRow()
+        m.id = jNum(o, 'id')
+        m.name = jStr(o, 'name')
+        m.phone = jStr(o, 'phone')
+        m.jobType = jStr(o, 'jobType')
+        m.wage = jNum(o, 'wage')
+        m.isDefault = jBool(o, 'isDefault')
+        m.avatarUrl = avatar == '' ? '' : fullUrl(avatar)
+        list.push(m)
+      }
+      members.value = list
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  onShow(() => {
+    loadList()
+  })
+
+  function openMember(m: MemberRow) {
+    uni.setStorageSync('member_edit_id', m.id)
+    uni.navigateTo({
+      url: '/pages/member-edit/member-edit'
+    })
+  }
+
+  function addMember() {
+    uni.setStorageSync('member_edit_id', 0)
+    uni.navigateTo({
+      url: '/pages/member-edit/member-edit'
+    })
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .searchbar {
+    padding: 16rpx 24rpx;
+    background-color: #ffffff;
+  }
+
+  .search {
+    height: 72rpx;
+    border-radius: 36rpx;
+    background-color: #f4f5f7;
+    padding: 0 24rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .search-input {
+    flex: 1;
+    height: 72rpx;
+    font-size: 26rpx;
+    color: #222226;
+  }
+
+  .search-ph {
+    color: #b9b9bf;
+    font-size: 26rpx;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 20rpx 24rpx 0 24rpx;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    overflow: hidden;
+  }
+
+  .member-row {
+    min-height: 124rpx;
+    padding: 20rpx 24rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .avatar {
+    width: 82rpx;
+    height: 82rpx;
+    border-radius: 41rpx;
+    background-color: #f2f3f5;
+  }
+
+  .avatar-char {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: #eaf1ff;
+  }
+
+  .avatar-char-text {
+    font-size: 32rpx;
+    color: #2f6be6;
+    font-weight: 600;
+  }
+
+  .member-info {
+    flex: 1;
+    margin-left: 20rpx;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .member-line {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .member-name {
+    font-size: 29rpx;
+    color: #222226;
+    font-weight: 500;
+  }
+
+  .self-tag {
+    margin-left: 10rpx;
+    font-size: 20rpx;
+    color: #2f6be6;
+    background-color: #eaf1ff;
+    padding: 3rpx 10rpx;
+    border-radius: 6rpx;
+  }
+
+  .member-sub {
+    margin-top: 8rpx;
+    font-size: 23rpx;
+    color: #9a9aa0;
+  }
+
+  .member-tag {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    margin-right: 12rpx;
+  }
+
+  .tag-job {
+    font-size: 23rpx;
+    color: #2f6be6;
+  }
+
+  .tag-wage {
+    margin-top: 6rpx;
+    font-size: 21rpx;
+    color: #9a9aa0;
+  }
+
+  .chev {
+    width: 14rpx;
+    height: 14rpx;
+    border-top-width: 2rpx;
+    border-top-style: solid;
+    border-top-color: #c2c4cc;
+    border-right-width: 2rpx;
+    border-right-style: solid;
+    border-right-color: #c2c4cc;
+    transform: rotate(45deg);
+  }
+
+  .empty-box {
+    padding: 60rpx 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .empty-text {
+    font-size: 26rpx;
+    color: #b3b3ba;
+  }
+
+  .bottom-space {
+    height: 180rpx;
+  }
+
+  .bottom-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: #ffffff;
+    border-top-width: 1rpx;
+    border-top-style: solid;
+    border-top-color: #ededf0;
+    padding: 18rpx 24rpx 34rpx 24rpx;
+  }
+
+  .add-btn {
+    height: 88rpx;
+    border-radius: 14rpx;
+    background-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .add-btn-text {
+    font-size: 29rpx;
+    color: #ffffff;
+    font-weight: 500;
+  }
+</style>

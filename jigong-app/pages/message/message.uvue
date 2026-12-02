@@ -1,0 +1,400 @@
+<template>
+  <view class="page">
+    <view class="toolbar">
+      <text class="toolbar-btn" @tap="toggleBatch">{{ batch ? '完成' : '批量删除' }}</text>
+    </view>
+
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="card" v-if="messages.length > 0">
+          <view class="msg-row" v-for="(m, idx) in messages" :key="m.id" @tap="tapMessage(m)">
+            <view v-if="batch" class="check" :class="isChecked(m.id) ? 'check-on' : ''">
+              <text class="check-text" v-if="isChecked(m.id)">✓</text>
+            </view>
+            <view v-else class="msg-dot" :class="m.isRead ? 'msg-dot-read' : ''"></view>
+            <view class="msg-main">
+              <view class="msg-line">
+                <text class="msg-title">{{ m.title }}</text>
+                <text class="msg-time">{{ m.timeText }}</text>
+              </view>
+              <text class="msg-content">{{ m.content }}</text>
+            </view>
+          </view>
+        </view>
+        <view class="card" v-else>
+          <view class="empty-box">
+            <text class="empty-text">暂无消息</text>
+          </view>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view class="batch-bar" v-if="batch">
+      <view class="batch-cancel" @tap="cancelBatch">
+        <text class="batch-cancel-text">取消</text>
+      </view>
+      <view class="batch-del" @tap="askBatchDelete">
+        <text class="batch-del-text">删除所选（{{ checkedIds.length }}）</text>
+      </view>
+    </view>
+
+    <view v-if="confirmVisible" class="mask" @tap="closeConfirm">
+      <view class="dialog" @tap.stop="noop">
+        <text class="dialog-title">提示</text>
+        <text class="dialog-text">确定删除选中的 {{ checkedIds.length }} 条消息吗？</text>
+        <view class="dialog-actions">
+          <view class="dlg-btn" @tap="closeConfirm">
+            <text class="dlg-btn-text">取消</text>
+          </view>
+          <view class="dlg-btn dlg-btn-primary" @tap="doBatchDelete">
+            <text class="dlg-btn-text dlg-btn-text-white">删除</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
+  import { apiGet, apiPost, jNum, jStr, jArr, checkAuth } from '@/utils/api.uts'
+
+  class MsgRow {
+    id: number = 0
+    title: string = ''
+    content: string = ''
+    isRead: boolean = false
+    timeText: string = ''
+  }
+
+  const messages = ref<MsgRow[]>([])
+  const batch = ref(false)
+  const checkedIds = ref<number[]>([])
+  const confirmVisible = ref(false)
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function noop() {
+  }
+
+  function shortTime(s: string): string {
+    if (s.length >= 16) {
+      return s.substring(5, 16)
+    }
+    return s
+  }
+
+  function loadList() {
+    apiGet('/admin/message_api.php?action=list', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: MsgRow[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const m = new MsgRow()
+        m.id = jNum(o, 'id')
+        m.title = jStr(o, 'title')
+        m.content = jStr(o, 'content')
+        m.isRead = jNum(o, 'is_read') == 1
+        m.timeText = shortTime(jStr(o, 'created_at'))
+        list.push(m)
+      }
+      messages.value = list
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  onShow(() => {
+    loadList()
+  })
+
+  onPullDownRefresh(() => {
+    loadList()
+    setTimeout(() => {
+      uni.stopPullDownRefresh()
+    }, 800)
+  })
+
+  function readMessage(m: MsgRow) {
+    if (m.isRead) {
+      return
+    }
+    const params: UTSJSONObject = { id: m.id }
+    apiPost('/admin/message_api.php?action=read', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') == 0) {
+        const list: MsgRow[] = []
+        for (let i = 0; i < messages.value.length; i++) {
+          const it = messages.value[i]
+          if (it.id == m.id) {
+            it.isRead = true
+          }
+          list.push(it)
+        }
+        messages.value = list
+      }
+    }, (msg) => {
+    })
+  }
+
+  function isChecked(id: number): boolean {
+    for (let i = 0; i < checkedIds.value.length; i++) {
+      if (checkedIds.value[i] == id) {
+        return true
+      }
+    }
+    return false
+  }
+
+  function toggleCheck(id: number) {
+    const out: number[] = []
+    let found = false
+    for (let i = 0; i < checkedIds.value.length; i++) {
+      if (checkedIds.value[i] == id) {
+        found = true
+      } else {
+        out.push(checkedIds.value[i])
+      }
+    }
+    if (!found) {
+      out.push(id)
+    }
+    checkedIds.value = out
+  }
+
+  function tapMessage(m: MsgRow) {
+    if (batch.value) {
+      toggleCheck(m.id)
+      return
+    }
+    readMessage(m)
+  }
+
+  function toggleBatch() {
+    batch.value = !batch.value
+    checkedIds.value = []
+  }
+
+  function cancelBatch() {
+    batch.value = false
+    checkedIds.value = []
+  }
+
+  function askBatchDelete() {
+    if (checkedIds.value.length == 0) {
+      showToast('请先勾选消息')
+      return
+    }
+    confirmVisible.value = true
+  }
+
+  function closeConfirm() {
+    confirmVisible.value = false
+  }
+
+  function doBatchDelete() {
+    confirmVisible.value = false
+    const ids: number[] = []
+    for (let i = 0; i < checkedIds.value.length; i++) {
+      ids.push(checkedIds.value[i])
+    }
+    const params: UTSJSONObject = { ids: ids }
+    apiPost('/admin/message_api.php?action=delete', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      showToast('已删除')
+      batch.value = false
+      checkedIds.value = []
+      loadList()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .toolbar {
+    height: 76rpx;
+    padding: 0 28rpx;
+    background-color: #ffffff;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .toolbar-btn {
+    font-size: 27rpx;
+    color: #2f6be6;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 20rpx 24rpx 0 24rpx;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    overflow: hidden;
+  }
+
+  .msg-row {
+    padding: 26rpx 28rpx;
+    display: flex;
+    flex-direction: row;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .msg-dot {
+    width: 14rpx;
+    height: 14rpx;
+    border-radius: 7rpx;
+    background-color: #e8474b;
+    margin-top: 12rpx;
+    margin-right: 16rpx;
+  }
+
+  .msg-dot-read {
+    background-color: #d8d8de;
+  }
+
+  .check {
+    width: 38rpx;
+    height: 38rpx;
+    margin-top: 4rpx;
+    margin-right: 16rpx;
+    border-radius: 19rpx;
+    border-width: 2rpx;
+    border-style: solid;
+    border-color: #c8c8ce;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .check-on {
+    background-color: #2f6be6;
+    border-color: #2f6be6;
+  }
+
+  .check-text {
+    font-size: 22rpx;
+    color: #ffffff;
+  }
+
+  .msg-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .msg-line {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .msg-title {
+    flex: 1;
+    font-size: 29rpx;
+    color: #222226;
+    font-weight: 500;
+  }
+
+  .msg-time {
+    margin-left: 16rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .msg-content {
+    margin-top: 12rpx;
+    font-size: 26rpx;
+    color: #6b6b73;
+    line-height: 40rpx;
+  }
+
+  .batch-bar {
+    padding: 14rpx 24rpx 24rpx 24rpx;
+    background-color: #ffffff;
+    border-top-width: 1rpx;
+    border-top-style: solid;
+    border-top-color: #f2f2f5;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .batch-cancel {
+    flex: 1;
+    height: 84rpx;
+    margin-right: 16rpx;
+    border-radius: 14rpx;
+    background-color: #f4f5f7;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .batch-cancel-text {
+    font-size: 28rpx;
+    color: #6b6b73;
+  }
+
+  .batch-del {
+    flex: 2;
+    height: 84rpx;
+    border-radius: 14rpx;
+    background-color: #e8474b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .batch-del-text {
+    font-size: 28rpx;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .bottom-space {
+    height: 40rpx;
+  }
+</style>

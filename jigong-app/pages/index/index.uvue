@@ -1,0 +1,570 @@
+<template>
+  <view class="page">
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="hero">
+          <view class="hero-top">
+            <text class="hero-label">累计工钱（元）</text>
+            <view class="hero-refresh" @tap="loadAll">
+              <text class="hero-refresh-text">刷新</text>
+            </view>
+          </view>
+          <view class="hero-total">
+            <text class="hero-num">{{ money(earnTotal) }}</text>
+          </view>
+          <view class="hero-bar">
+            <view class="bar-paid" :style="{ width: paidWidth }"></view>
+            <view class="bar-rest"></view>
+          </view>
+          <view class="hero-stats">
+            <view class="stat">
+              <text class="stat-num">{{ money(paidTotal) }}</text>
+              <text class="stat-label">已付</text>
+            </view>
+            <view class="stat">
+              <text class="stat-num">{{ money(unpaidTotal) }}</text>
+              <text class="stat-label">未付</text>
+            </view>
+            <view class="stat">
+              <text class="stat-num">{{ rows.length.toString() }}</text>
+              <text class="stat-label">项目</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="grid-card">
+          <view class="grid">
+            <view class="grid-item" v-for="(item, index) in quickList" :key="index" @tap="openQuick(item)">
+              <image class="grid-icon" :src="item.icon" mode="aspectFit"></image>
+              <text class="grid-name">{{ item.name }}</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="section" v-if="rows.length > 0">
+          <view class="section-head">
+            <text class="section-title">项目</text>
+            <view class="section-more" @tap="openQuick(projectQuick)">
+              <text class="section-more-text">全部</text>
+            </view>
+          </view>
+          <view class="card">
+            <view class="proj-row" v-for="(p, idx) in rows" :key="p.id" @tap="openQuick(projectQuick)">
+              <view class="proj-left">
+                <text class="proj-name">{{ p.name }}</text>
+                <text class="proj-sub">已付 {{ money(p.paid) }} / 累计 {{ money(p.earn) }}</text>
+              </view>
+              <view class="proj-right">
+                <text class="proj-unpaid">{{ money(p.unpaid) }}</text>
+                <text class="proj-unit">未付</text>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <view class="section">
+          <view class="section-head">
+            <text class="section-title">最近记工</text>
+            <view class="section-more" @tap="openQuick(flowQuick)">
+              <text class="section-more-text">流水</text>
+            </view>
+          </view>
+          <view class="card" v-if="records.length > 0">
+            <view class="rec-row" v-for="(r, idx) in records" :key="r.id" @tap="openDetail(r.id)">
+              <view class="rec-left">
+                <text class="rec-date">{{ r.date }}</text>
+                <text class="rec-name">{{ r.projectName }}</text>
+                <text class="rec-members">{{ r.memberText }}</text>
+              </view>
+              <view class="rec-right">
+                <text class="rec-amount">{{ money(r.total) }}</text>
+                <text class="rec-unit">元</text>
+              </view>
+            </view>
+          </view>
+          <view class="card" v-else>
+            <view class="empty-box">
+              <text class="empty-text">还没有记工，点“记一笔”开始</text>
+            </view>
+          </view>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref, computed } from 'vue'
+  import { onShow, onPullDownRefresh } from '@dcloudio/uni-app'
+  import { apiGet, jNum, jStr, jObj, jArr, money as apiMoney, checkAuth } from '@/utils/api.uts'
+
+  class SummaryRow {
+    id: number = 0
+    name: string = ''
+    earn: number = 0
+    paid: number = 0
+    unpaid: number = 0
+  }
+
+  class RecordRow {
+    id: number = 0
+    date: string = ''
+    projectName: string = ''
+    memberText: string = ''
+    total: number = 0
+  }
+
+  class QuickItem {
+    name: string = ''
+    icon: string = ''
+    url: string = ''
+    action: string = ''
+  }
+
+  const rows = ref<SummaryRow[]>([])
+  const records = ref<RecordRow[]>([])
+  const earnTotal = ref(0)
+  const paidTotal = ref(0)
+  const unpaidTotal = ref(0)
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  function buildQuick(name: string, icon: string, url: string): QuickItem {
+    const q = new QuickItem()
+    q.name = name
+    q.icon = icon
+    q.url = url
+    q.action = 'nav'
+    return q
+  }
+
+  const quickList: QuickItem[] = [
+    buildQuick('记一笔', '/static/images/quick_record.png', '/pages/record/record'),
+    buildQuick('流水', '/static/images/quick_flow.png', '/pages/flow/flow'),
+    buildQuick('日历', '/static/images/quick_flow.png', '/pages/calendar/calendar'),
+    buildQuick('考勤表', '/static/images/quick_flow.png', '/pages/attendance/attendance'),
+    buildQuick('项目管理', '/static/images/quick_project.png', '/pages/project/project'),
+    buildQuick('付款', '/static/images/quick_payment.png', '/pages/payment/payment'),
+    buildQuick('工资管理', '/static/images/quick_setting.png', '/pages/wage/wage'),
+    buildQuick('对账', '/static/images/quick_flow.png', '/pages/reconcile/reconcile'),
+    buildQuick('共享管理', '/static/images/quick_setting.png', '/pages/share/share'),
+    buildQuick('成员管理', '/static/images/user_icon.png', '/pages/member/member'),
+    buildQuick('设置', '/static/images/quick_setting.png', '/pages/settings/settings')
+  ]
+
+  const projectQuick: QuickItem = buildQuick('项目管理', '', '/pages/project/project')
+  const flowQuick: QuickItem = buildQuick('流水', '', '/pages/flow/flow')
+
+  const paidWidth = computed<string>(() => {
+    if (earnTotal.value <= 0) {
+      return '0%'
+    }
+    let p = paidTotal.value / earnTotal.value * 100
+    if (p > 100) {
+      p = 100
+    }
+    if (p < 0) {
+      p = 0
+    }
+    return p.toFixed(0) + '%'
+  })
+
+  function money(n: number): string {
+    return apiMoney(n)
+  }
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function loadSummary() {
+    apiGet('/admin/stat_api.php?action=payment_summary&by=project', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      const code = jNum(body, 'code')
+      if (code != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const data = jObj(body, 'data')
+      if (data == null) {
+        return
+      }
+      const arr = jArr(data, 'rows')
+      const list: SummaryRow[] = []
+      let earn = 0
+      let paid = 0
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const e = jNum(o, 'earn')
+        const p = jNum(o, 'paid')
+        const u = jNum(o, 'unpaid')
+        earn += e
+        paid += p
+        const r = new SummaryRow()
+        r.id = jNum(o, 'id')
+        r.name = jStr(o, 'name')
+        r.earn = e
+        r.paid = p
+        r.unpaid = u
+        list.push(r)
+      }
+      rows.value = list
+      earnTotal.value = earn
+      paidTotal.value = paid
+      unpaidTotal.value = earn - paid
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function loadRecent() {
+    apiGet('/admin/record_api.php?action=list&limit=8', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      const code = jNum(body, 'code')
+      if (code != 0) {
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: RecordRow[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const items = jArr(o, 'items')
+        let names = ''
+        for (let j = 0; j < items.length; j++) {
+          if (j > 0) {
+            names += '、'
+          }
+          names += jStr(items[j], 'member_name')
+        }
+        const rr = new RecordRow()
+        rr.id = jNum(o, 'id')
+        rr.date = jStr(o, 'work_date')
+        rr.projectName = jStr(o, 'project_name')
+        rr.memberText = names
+        rr.total = jNum(o, 'total')
+        list.push(rr)
+      }
+      records.value = list
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function loadAll() {
+    loadSummary()
+    loadRecent()
+  }
+
+  onShow(() => {
+    loadAll()
+  })
+
+  onPullDownRefresh(() => {
+    loadAll()
+    setTimeout(() => {
+      uni.stopPullDownRefresh()
+    }, 800)
+  })
+
+  function openQuick(item: QuickItem) {
+    if (item.action == 'tab') {
+      uni.switchTab({
+        url: item.url
+      })
+    } else {
+      uni.navigateTo({
+        url: item.url
+      })
+    }
+  }
+
+  function openDetail(recordId: number) {
+    uni.setStorageSync('detail_record_id', recordId)
+    uni.setStorageSync('detail_member_id', 0)
+    uni.navigateTo({
+      url: '/pages/flow-detail/flow-detail'
+    })
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 24rpx 24rpx 0 24rpx;
+  }
+
+  .hero {
+    background-color: #2f6be6;
+    border-radius: 24rpx;
+    padding: 32rpx;
+  }
+
+  .hero-top {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .hero-label {
+    font-size: 25rpx;
+    color: rgba(255, 255, 255, 0.78);
+  }
+
+  .hero-refresh {
+    padding: 6rpx 16rpx;
+    border-radius: 20rpx;
+    background-color: rgba(255, 255, 255, 0.18);
+  }
+
+  .hero-refresh-text {
+    font-size: 22rpx;
+    color: #ffffff;
+  }
+
+  .hero-total {
+    margin-top: 18rpx;
+  }
+
+  .hero-num {
+    font-size: 66rpx;
+    color: #ffffff;
+    font-weight: 600;
+  }
+
+  .hero-bar {
+    margin-top: 30rpx;
+    height: 14rpx;
+    border-radius: 7rpx;
+    background-color: rgba(255, 255, 255, 0.25);
+    display: flex;
+    flex-direction: row;
+    overflow: hidden;
+  }
+
+  .bar-paid {
+    height: 14rpx;
+    background-color: #ffd166;
+  }
+
+  .bar-rest {
+    flex: 1;
+    height: 14rpx;
+    background-color: rgba(255, 255, 255, 0.35);
+  }
+
+  .hero-stats {
+    margin-top: 28rpx;
+    display: flex;
+    flex-direction: row;
+  }
+
+  .stat {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .stat-num {
+    font-size: 34rpx;
+    color: #ffffff;
+    font-weight: 600;
+  }
+
+  .stat-label {
+    margin-top: 6rpx;
+    font-size: 23rpx;
+    color: rgba(255, 255, 255, 0.72);
+  }
+
+  .grid-card {
+    margin-top: 20rpx;
+    background-color: #ffffff;
+    border-radius: 24rpx;
+    padding: 20rpx 8rpx;
+  }
+
+  .grid {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .grid-item {
+    width: 33.33%;
+    padding: 16rpx 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .grid-icon {
+    width: 72rpx;
+    height: 72rpx;
+  }
+
+  .grid-name {
+    margin-top: 10rpx;
+    font-size: 24rpx;
+    color: #4a4a52;
+  }
+
+  .section {
+    margin-top: 28rpx;
+  }
+
+  .section-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8rpx 16rpx 8rpx;
+  }
+
+  .section-title {
+    font-size: 30rpx;
+    font-weight: 600;
+    color: #222226;
+  }
+
+  .section-more {
+    padding: 6rpx 10rpx;
+  }
+
+  .section-more-text {
+    font-size: 25rpx;
+    color: #2f6be6;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    overflow: hidden;
+  }
+
+  .proj-row {
+    min-height: 108rpx;
+    padding: 22rpx 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .proj-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .proj-name {
+    font-size: 29rpx;
+    color: #222226;
+  }
+
+  .proj-sub {
+    margin-top: 8rpx;
+    font-size: 23rpx;
+    color: #9a9aa0;
+  }
+
+  .proj-right {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .proj-unpaid {
+    font-size: 32rpx;
+    color: #e8474b;
+    font-weight: 600;
+  }
+
+  .proj-unit {
+    margin-left: 6rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .rec-row {
+    min-height: 116rpx;
+    padding: 22rpx 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .rec-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .rec-date {
+    font-size: 24rpx;
+    color: #9a9aa0;
+  }
+
+  .rec-name {
+    margin-top: 6rpx;
+    font-size: 29rpx;
+    color: #222226;
+  }
+
+  .rec-members {
+    margin-top: 6rpx;
+    font-size: 23rpx;
+    color: #9a9aa0;
+  }
+
+  .rec-right {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .rec-amount {
+    font-size: 32rpx;
+    color: #222226;
+    font-weight: 600;
+  }
+
+  .rec-unit {
+    margin-left: 4rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .bottom-space {
+    height: 40rpx;
+  }
+</style>

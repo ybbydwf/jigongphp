@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#0b0d1a" />
+<title>个人主页 · 液态玻璃</title>
+<style>
+/* ============ 基础 ============ */
+:root{
+  --bg:#eef1f8;
+  --text:#161a2e;
+  --text-2:#5c6480;
+  --glass-bg:linear-gradient(135deg,rgba(255,255,255,.72),rgba(255,255,255,.30));
+  --glass-border:rgba(255,255,255,.85);
+  --glass-shadow:0 12px 40px rgba(60,72,120,.16), inset 0 1px 0 rgba(255,255,255,.95), inset 0 -1px 0 rgba(255,255,255,.25);
+  --chip:rgba(255,255,255,.55);
+  --accent:#5b6cff;
+  --accent-2:#ff5c8a;
+  --blur:blur(22px) saturate(180%);
+}
+[data-theme="dark"]{
+  --bg:#080912;
+  --text:#f3f5ff;
+  --text-2:#a0a6c4;
+  --glass-bg:linear-gradient(135deg,rgba(255,255,255,.14),rgba(255,255,255,.045));
+  --glass-border:rgba(255,255,255,.22);
+  --glass-shadow:0 16px 46px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(255,255,255,.06);
+  --chip:rgba(255,255,255,.10);
+  --accent:#8aa0ff;
+  --accent-2:#ff7aa6;
+  --blur:blur(26px) saturate(160%);
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+html,body{height:100%;}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  background:radial-gradient(120% 120% at 20% 0%,#2a2f52 0%,#12142a 45%,#070812 100%);
+  display:flex;align-items:center;justify-content:center;
+  min-height:100vh;color:var(--text);
+  overflow:hidden;
+}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;}
+img{display:block;}
+
+/* ============ 手机外壳 ============ */
+.phone{
+  position:relative;width:393px;height:852px;max-height:96vh;
+  border-radius:54px;
+  background:linear-gradient(160deg,#2c3040,#0a0b14 40%,#191c2b);
+  padding:11px;
+  box-shadow:0 40px 90px rgba(0,0,0,.55),0 0 0 2px rgba(255,255,255,.06),inset 0 1px 2px rgba(255,255,255,.25);
+}
+.phone::before{ /* 侧键 */
+  content:"";position:absolute;left:-3px;top:180px;width:3px;height:64px;border-radius:3px;
+  background:linear-gradient(#4a4f66,#1a1d2b);
+}
+.phone::after{
+  content:"";position:absolute;right:-3px;top:150px;width:3px;height:92px;border-radius:3px;
+  background:linear-gradient(#4a4f66,#1a1d2b);
+}
+.screen{
+  position:relative;width:100%;height:100%;border-radius:44px;overflow:hidden;
+  background:var(--bg);transition:background .5s ease;
+}
+/* 灵动岛 */
+.island{
+  position:absolute;top:12px;left:50%;transform:translateX(-50%);
+  width:112px;height:30px;border-radius:20px;background:#05060b;z-index:40;
+  box-shadow:inset 0 -1px 2px rgba(255,255,255,.08);
+}
+.island::after{content:"";position:absolute;right:11px;top:9px;width:11px;height:11px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#2b3350,#090c17 70%);box-shadow:inset 0 0 3px #000;}
+
+/* ============ 背景光晕 ============ */
+.orbs{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:0;}
+.orb{position:absolute;border-radius:50%;filter:blur(42px);opacity:.75;will-change:transform;}
+.orb.a{width:300px;height:300px;left:-90px;top:-60px;background:radial-gradient(circle at 30% 30%,#7b8cff,#5b6cff 45%,transparent 72%);animation:float1 14s ease-in-out infinite;}
+.orb.b{width:280px;height:280px;right:-100px;top:120px;background:radial-gradient(circle at 60% 40%,#ff9ec4,#ff5c8a 45%,transparent 72%);animation:float2 17s ease-in-out infinite;}
+.orb.c{width:320px;height:320px;left:-60px;bottom:-40px;background:radial-gradient(circle at 40% 60%,#5de3d0,#3aa8ff 45%,transparent 72%);animation:float3 20s ease-in-out infinite;}
+.orb.d{width:200px;height:200px;right:-40px;bottom:120px;background:radial-gradient(circle at 50% 50%,#ffd58a,#ff9a5c 45%,transparent 72%);animation:float1 19s ease-in-out infinite reverse;}
+@keyframes float1{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(36px,28px) scale(1.12)}}
+@keyframes float2{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(-32px,42px) scale(1.08)}}
+@keyframes float3{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(28px,-34px) scale(1.14)}}
+
+/* ============ 滚动容器 ============ */
+.scroll{position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;z-index:2;
+  scrollbar-width:none;-webkit-overflow-scrolling:touch;}
+.scroll::-webkit-scrollbar{display:none;}
+
+/* 状态栏 */
+.status{height:56px;padding:16px 30px 0;display:flex;justify-content:space-between;align-items:flex-start;
+  font-size:13px;font-weight:700;letter-spacing:.3px;color:var(--text);position:relative;z-index:3;}
+.status .icons{display:flex;gap:6px;align-items:center;margin-top:1px;}
+.status svg{width:16px;height:12px;fill:var(--text);}
+
+/* 玻璃通用 */
+.glass{
+  background:var(--glass-bg);
+  -webkit-backdrop-filter:var(--blur);
+  backdrop-filter:var(--blur);
+  border:1px solid var(--glass-border);
+  box-shadow:var(--glass-shadow);
+  border-radius:26px;
+  position:relative;overflow:hidden;
+  transition:background .5s ease,border-color .5s ease,box-shadow .5s ease,transform .35s cubic-bezier(.2,.8,.2,1);
+}
+.glass::before{ /* 高光扫过 */
+  content:"";position:absolute;top:0;left:-60%;width:45%;height:100%;
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.35),transparent);
+  transform:skewX(-18deg);pointer-events:none;
+  animation:sheen 7s ease-in-out infinite;
+}
+[data-theme="dark"] .glass::before{background:linear-gradient(100deg,transparent,rgba(255,255,255,.12),transparent);}
+@keyframes sheen{0%,72%{left:-60%}100%{left:130%}}
+
+.pad{padding:20px;}
+
+/* ============ 顶部导航 ============ */
+.topbar{display:flex;justify-content:space-between;align-items:center;padding:6px 22px 14px;}
+.greeting{font-size:12px;color:var(--text-2);font-weight:600;}
+.greeting b{color:var(--text);}
+.icon-btn{width:40px;height:40px;border-radius:14px;display:grid;place-items:center;
+  background:var(--chip);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  border:1px solid var(--glass-border);box-shadow:inset 0 1px 0 rgba(255,255,255,.6);
+  transition:transform .2s,background .3s;}
+[data-theme="dark"] .icon-btn{box-shadow:inset 0 1px 0 rgba(255,255,255,.16);}
+.icon-btn:active{transform:scale(.9);}
+.icon-btn svg{width:19px;height:19px;fill:none;stroke:var(--text);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;}
+
+/* ============ 个人卡片 ============ */
+.profile{padding:22px;transform-style:preserve-3d;}
+.profile-top{display:flex;align-items:center;gap:15px;}
+.avatar{
+  width:76px;height:76px;border-radius:24px;flex:none;position:relative;
+  background:linear-gradient(145deg,#7b8cff,#5b6cff 45%,#ff5c8a);
+  box-shadow:0 10px 24px rgba(91,108,255,.4),inset 0 2px 3px rgba(255,255,255,.5);
+  display:grid;place-items:center;overflow:hidden;
+  border:2px solid rgba(255,255,255,.6);
+}
+.avatar::after{content:"";position:absolute;width:150%;height:150%;left:-25%;top:-40%;
+  background:linear-gradient(120deg,transparent 40%,rgba(255,255,255,.45) 50%,transparent 60%);
+  animation:avatarShine 5s ease-in-out infinite;}
+@keyframes avatarShine{0%,60%{transform:translateX(-60%)}100%{transform:translateX(60%)}}
+.avatar span{font-size:27px;font-weight:800;color:#fff;letter-spacing:-1px;text-shadow:0 2px 8px rgba(0,0,0,.2);z-index:1;}
+.online{position:absolute;right:-3px;bottom:-3px;width:18px;height:18px;border-radius:50%;
+  background:#37d67a;border:3px solid var(--bg);box-shadow:0 0 0 2px rgba(55,214,122,.3);z-index:2;}
+.name-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}
+.name{font-size:22px;font-weight:800;letter-spacing:-.4px;}
+.verified{width:17px;height:17px;border-radius:50%;background:var(--accent);display:grid;place-items:center;}
+.verified svg{width:10px;height:10px;fill:#fff;}
+.handle{font-size:12.5px;color:var(--text-2);margin-top:3px;font-weight:500;}
+.bio{font-size:13.5px;line-height:1.65;color:var(--text-2);margin:16px 0 18px;}
+.bio b{color:var(--text);font-weight:600;}
+.tags{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px;}
+.tag{font-size:11px;font-weight:700;padding:6px 12px;border-radius:20px;color:var(--text);
+  background:var(--chip);border:1px solid var(--glass-border);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.6);}
+[data-theme="dark"] .tag{box-shadow:inset 0 1px 0 rgba(255,255,255,.14);}
+.stats{display:flex;justify-content:space-around;padding-top:16px;border-top:1px solid var(--glass-border);}
+.stat{text-align:center;flex:1;position:relative;}
+.stat+.stat::before{content:"";position:absolute;left:0;top:6px;height:26px;width:1px;background:var(--glass-border);}
+.stat .num{font-size:18px;font-weight:800;letter-spacing:-.3px;}
+.stat .lbl{font-size:11px;color:var(--text-2);margin-top:2px;font-weight:600;}
+.actions{display:flex;gap:10px;margin-top:18px;}
+.btn{flex:1;height:44px;border-radius:15px;font-size:13.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:7px;
+  transition:transform .2s,box-shadow .3s,background .3s;}
+.btn:active{transform:scale(.96);}
+.btn-primary{color:#fff;background:linear-gradient(135deg,#6b7bff,#5b5bff 55%,#ff5c8a);
+  box-shadow:0 8px 22px rgba(91,108,255,.38),inset 0 1px 1px rgba(255,255,255,.4);}
+.btn-primary.following{background:var(--chip);color:var(--text);box-shadow:inset 0 1px 0 rgba(255,255,255,.6);}
+.btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;}
+
+/* ============ 区块标题 ============ */
+.section{padding:24px 18px 0;}
+.section-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:13px;padding:0 4px;}
+.section-title{font-size:16px;font-weight:800;letter-spacing:-.2px;display:flex;align-items:center;gap:8px;}
+.section-title .dot{width:7px;height:7px;border-radius:50%;background:linear-gradient(135deg,var(--accent),var(--accent-2));box-shadow:0 0 10px var(--accent);}
+.more{font-size:12px;color:var(--text-2);font-weight:600;display:flex;align-items:center;gap:2px;}
+.more svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;}
+
+/* 快捷入口 */
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;}
+.qitem{padding:15px 4px 13px;display:flex;flex-direction:column;align-items:center;gap:8px;
+  transition:transform .25s cubic-bezier(.2,.8,.2,1);}
+.qitem:active{transform:translateY(3px) scale(.96);}
+.qicon{width:42px;height:42px;border-radius:14px;display:grid;place-items:center;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.7),0 5px 14px rgba(0,0,0,.08);}
+[data-theme="dark"] .qicon{box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 5px 14px rgba(0,0,0,.25);}
+.qicon svg{width:20px;height:20px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.q1{background:linear-gradient(145deg,#7c8cff,#4f5cf0);}
+.q2{background:linear-gradient(145deg,#ff9ec7,#ff5c8a);}
+.q3{background:linear-gradient(145deg,#63e6d2,#20a7c9);}
+.q4{background:linear-gradient(145deg,#ffcf8a,#ff9159);}
+.qlabel{font-size:11px;font-weight:700;color:var(--text-2);}
+
+/* 作品横滑 */
+.works{display:flex;gap:13px;overflow-x:auto;padding:2px 18px 6px;scrollbar-width:none;scroll-snap-type:x mandatory;}
+.works::-webkit-scrollbar{display:none;}
+.work{flex:0 0 206px;scroll-snap-align:start;border-radius:24px;overflow:hidden;padding:0;}
+.work-cover{height:106px;position:relative;overflow:hidden;}
+.work-cover::after{content:"";position:absolute;inset:0;
+  background:linear-gradient(160deg,rgba(255,255,255,.28),transparent 45%,rgba(0,0,0,.06));}
+.wc1{background:linear-gradient(135deg,#7b8cff,#a06bff 55%,#ff7ab8);}
+.wc2{background:linear-gradient(135deg,#37d0c0,#3aa8ff 60%,#6b7bff);}
+.wc3{background:linear-gradient(135deg,#ffb46b,#ff6b8a 60%,#c86bff);}
+.work-cover .shape{position:absolute;border-radius:50%;border:1.5px solid rgba(255,255,255,.55);}
+.s1{width:120px;height:120px;right:-18px;top:-34px;}
+.s2{width:70px;height:70px;right:32px;bottom:-24px;background:rgba(255,255,255,.14);}
+.s3{width:34px;height:34px;left:22px;top:20px;background:rgba(255,255,255,.25);}
+.work-body{padding:14px 15px 16px;}
+.work-title{font-size:13.5px;font-weight:800;}
+.work-desc{font-size:11px;color:var(--text-2);margin-top:4px;}
+.work-meta{display:flex;justify-content:space-between;align-items:center;margin-top:11px;}
+.work-type{font-size:10px;font-weight:700;color:var(--accent);background:var(--chip);padding:3px 9px;border-radius:12px;}
+.likes{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text-2);font-weight:700;}
+.likes svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;}
+.likes.liked svg{fill:#ff5c8a;stroke:#ff5c8a;}
+
+/* 动态列表 */
+.moments{display:flex;flex-direction:column;gap:12px;}
+.moment{padding:16px 17px;}
+.m-head{display:flex;gap:10px;align-items:center;}
+.m-ava{width:32px;height:32px;border-radius:11px;background:linear-gradient(145deg,#7b8cff,#ff5c8a);display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff;flex:none;}
+.m-name{font-size:12px;font-weight:800;}
+.m-time{font-size:10px;color:var(--text-2);margin-top:2px;}
+.m-text{font-size:12.5px;line-height:1.65;color:var(--text-2);margin:11px 0 12px 42px;}
+.m-foot{display:flex;gap:18px;margin-left:42px;}
+.m-foot button{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--text-2);font-weight:700;transition:transform .2s;}
+.m-foot button:active{transform:scale(.9);}
+.m-foot svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.m-foot button.liked svg{fill:#ff5c8a;stroke:#ff5c8a;}
+.m-foot button.liked{color:#ff5c8a;}
+
+/* ============ 底部导航 ============ */
+.tabbar{
+  position:absolute;left:16px;right:16px;bottom:14px;height:66px;z-index:30;
+  display:flex;justify-content:space-around;align-items:center;
+  border-radius:24px;padding:0 8px;
+}
+.tab{width:56px;height:52px;border-radius:17px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  color:var(--text-2);transition:all .3s cubic-bezier(.2,.8,.2,1);position:relative;}
+.tab svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;}
+.tab span{font-size:10px;font-weight:700;}
+.tab.active{color:var(--text);}
+.tab.active::before{content:"";position:absolute;inset:0;border-radius:17px;
+  background:var(--chip);border:1px solid var(--glass-border);box-shadow:inset 0 1px 0 rgba(255,255,255,.7);z-index:-1;}
+[data-theme="dark"] .tab.active::before{box-shadow:inset 0 1px 0 rgba(255,255,255,.18);}
+.tab.active svg{stroke:var(--accent);fill:rgba(91,108,255,.12);}
+.badge{position:absolute;top:5px;right:11px;width:7px;height:7px;border-radius:50%;background:var(--accent-2);border:2px solid var(--bg);}
+
+/* 底部留白 */
+.end-space{height:96px;}
+
+/* 主题切换动画提示 */
+.toast{position:absolute;left:50%;bottom:96px;transform:translate(-50%,20px);z-index:60;
+  padding:10px 18px;border-radius:20px;font-size:12px;font-weight:700;
+  background:rgba(20,22,40,.75);color:#fff;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);
+  border:1px solid rgba(255,255,255,.2);opacity:0;pointer-events:none;transition:all .35s;}
+.toast.show{opacity:1;transform:translate(-50%,0);}
+
+/* 桌面提示 */
+.hint{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);color:rgba(255,255,255,.45);
+  font-size:12px;letter-spacing:.5px;text-align:center;width:100%;}
+
+/* 移动端全屏 */
+@media (max-width:520px){
+  body{display:block;overflow:auto;}
+  .phone{width:100vw;height:100dvh;max-height:none;border-radius:0;padding:0;box-shadow:none;}
+  .phone::before,.phone::after{display:none;}
+  .screen{border-radius:0;}
+  .island{display:none;}
+  .status{height:44px;padding:10px 24px 0;}
+  .hint{display:none;}
+  .tabbar{bottom:max(12px,env(safe-area-inset-bottom));}
+}
+</style>
+</head>
+<body>
+
+<div class="phone">
+  <div class="screen" id="screen">
+    <div class="island"></div>
+
+    <!-- 背景光晕 -->
+    <div class="orbs">
+      <div class="orb a"></div><div class="orb b"></div>
+      <div class="orb c"></div><div class="orb d"></div>
+    </div>
+
+    <div class="scroll" id="scroll">
+      <!-- 状态栏 -->
+      <div class="status">
+        <span id="clock">9:41</span>
+        <span class="icons">
+          <svg viewBox="0 0 18 12"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="6" width="3" height="6" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/></svg>
+          <svg viewBox="0 0 16 12"><path d="M8 11.2 1.2 4.4a9.6 9.6 0 0 1 13.6 0L8 11.2Z" opacity=".95"/></svg>
+          <svg viewBox="0 0 26 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3" fill="none" stroke="currentColor" opacity=".5"/><rect x="2" y="2" width="17" height="8" rx="1.6"/><rect x="23" y="4" width="2" height="4" rx="1"/></svg>
+        </span>
+      </div>
+
+      <!-- 顶部栏 -->
+      <div class="topbar">
+        <div class="greeting">你好，<b id="greetName">林屿</b> 👋<br/><span style="font-size:11px;font-weight:500;opacity:.8">今天是美好的一天</span></div>
+        <button class="icon-btn" id="themeBtn" aria-label="切换主题" title="切换深浅主题">
+          <svg viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+        </button>
+      </div>
+
+      <!-- 个人卡片 -->
+      <section style="padding:0 18px;">
+        <div class="glass profile pad" id="profileCard">
+          <div class="profile-top">
+            <div class="avatar"><span>林</span><i class="online"></i></div>
+            <div style="flex:1;min-width:0;">
+              <div class="name-row">
+                <span class="name">林屿</span>
+                <span class="verified" title="已认证"><svg viewBox="0 0 12 12"><path d="M2 6.2 4.8 9 10 3.4" stroke-width="2" stroke="#fff" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+              </div>
+              <div class="handle">@linyu.design</div>
+              <div style="font-size:11px;color:var(--text-2);margin-top:5px;font-weight:600">📍 杭州 · 产品设计师</div>
+            </div>
+          </div>
+          <p class="bio">热爱把 <b>复杂的想法</b> 变成简单好用的产品。专注设计系统、交互体验，也写一点代码。相信好设计会说话 ✨</p>
+          <div class="tags">
+            <span class="tag">🎨 UI/UX 设计</span>
+            <span class="tag">💻 前端开发</span>
+            <span class="tag">🪞 设计系统</span>
+          </div>
+          <div class="stats">
+            <div class="stat"><div class="num" id="statFollowing">128</div><div class="lbl">关注</div></div>
+            <div class="stat"><div class="num" id="statFollowers">12.6k</div><div class="lbl">粉丝</div></div>
+            <div class="stat"><div class="num">48</div><div class="lbl">作品</div></div>
+            <div class="stat"><div class="num">3.2k</div><div class="lbl">获赞</div></div>
+          </div>
+          <div class="actions">
+            <button class="btn btn-primary" id="followBtn">
+              <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>关注</span>
+            </button>
+            <button class="btn btn-primary" style="flex:.7;background:var(--chip);color:var(--text);box-shadow:inset 0 1px 0 rgba(255,255,255,.6)" id="msgBtn">
+              <svg viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.8 9.8 0 0 1-4-.9L3 21l1.9-4.5A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4Z"/></svg><span>私信</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 快捷入口 -->
+      <div class="section">
+        <div class="section-head"><div class="section-title"><i class="dot"></i>快捷入口</div></div>
+        <div class="quick">
+          <button class="glass qitem"><span class="qicon q1"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg></span><span class="qlabel">作品集</span></button>
+          <button class="glass qitem"><span class="qicon q2"><svg viewBox="0 0 24 24"><path d="M6 3h12a2 2 0 0 1 2 2v16l-8-4-8 4V5a2 2 0 0 1 2-2Z"/></svg></span><span class="qlabel">收藏</span></button>
+          <button class="glass qitem"><span class="qicon q3"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h10"/></svg></span><span class="qlabel">文章</span></button>
+          <button class="glass qitem"><span class="qicon q4"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span class="qlabel">关于我</span></button>
+        </div>
+      </div>
+
+      <!-- 精选作品 -->
+      <div class="section" style="padding-left:0;padding-right:0;">
+        <div class="section-head" style="padding:0 22px;">
+          <div class="section-title"><i class="dot"></i>精选作品</div>
+          <span class="more">查看全部 <svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></span>
+        </div>
+        <div class="works">
+          <div class="glass work">
+            <div class="work-cover wc1"><span class="shape s1"></span><span class="shape s2"></span><span class="shape s3"></span></div>
+            <div class="work-body">
+              <div class="work-title">流光 · 音乐播放器</div>
+              <div class="work-desc">让音乐可视化，看得见的节奏</div>
+              <div class="work-meta"><span class="work-type">APP 设计</span><span class="likes"><svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l8.9 8.9 8.9-8.9a5.5 5.5 0 0 0-.1-7.8Z"/></svg> 892</span></div>
+            </div>
+          </div>
+          <div class="glass work">
+            <div class="work-cover wc2"><span class="shape s1"></span><span class="shape s2"></span><span class="shape s3"></span></div>
+            <div class="work-body">
+              <div class="work-title">澄澈 · 设计系统</div>
+              <div class="work-desc">一套通透、可生长的组件语言</div>
+              <div class="work-meta"><span class="work-type">设计系统</span><span class="likes"><svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l8.9 8.9 8.9-8.9a5.5 5.5 0 0 0-.1-7.8Z"/></svg> 1.2k</span></div>
+            </div>
+          </div>
+          <div class="glass work">
+            <div class="work-cover wc3"><span class="shape s1"></span><span class="shape s2"></span><span class="shape s3"></span></div>
+            <div class="work-body">
+              <div class="work-title">日落 · 品牌视觉</div>
+              <div class="work-desc">从色彩到质感的完整表达</div>
+              <div class="work-meta"><span class="work-type">品牌设计</span><span class="likes"><svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l8.9 8.9 8.9-8.9a5.5 5.5 0 0 0-.1-7.8Z"/></svg> 664</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 最新动态 -->
+      <div class="section">
+        <div class="section-head"><div class="section-title"><i class="dot"></i>最新动态</div><span class="more">更多</span></div>
+        <div class="moments">
+          <div class="glass moment">
+            <div class="m-head"><div class="m-ava">林</div><div><div class="m-name">林屿</div><div class="m-time">2 小时前</div></div></div>
+            <p class="m-text">花了两周重做个人主页，用上了液态玻璃的质感。光在玻璃边缘流动的那一下，真的会让人上瘾 🪞</p>
+            <div class="m-foot">
+              <button class="like-btn"><svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l8.9 8.9 8.9-8.9a5.5 5.5 0 0 0-.1-7.8Z"/></svg> <span>286</span></button>
+              <button><svg viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.8 9.8 0 0 1-4-.9L3 21l1.9-4.5A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4Z"/></svg> 评论</button>
+              <button><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M8.6 10.5l6.8-4"/></svg> 分享</button>
+            </div>
+          </div>
+          <div class="glass moment">
+            <div class="m-head"><div class="m-ava" style="background:linear-gradient(145deg,#37d0c0,#3aa8ff)">设</div><div><div class="m-name">设计日记</div><div class="m-time">昨天 20:14</div></div></div>
+            <p class="m-text">分享一个小技巧：半透明材质搭配高光描边，层次感立刻就出来了。关键是别让模糊盖住文字的可读性。</p>
+            <div class="m-foot">
+              <button class="like-btn"><svg viewBox="0 0 24 24"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l8.9 8.9 8.9-8.9a5.5 5.5 0 0 0-.1-7.8Z"/></svg> <span>134</span></button>
+              <button><svg viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.8 9.8 0 0 1-4-.9L3 21l1.9-4.5A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4Z"/></svg> 评论</button>
+              <button><svg viewBox="0 0 24 24"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8.6 13.5 6.8 4M8.6 10.5l6.8-4"/></svg> 分享</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="end-space"></div>
+    </div>
+
+    <!-- 悬浮提示 -->
+    <div class="toast" id="toast">已切换主题</div>
+
+    <!-- 底部导航 -->
+    <nav class="glass tabbar" id="tabbar">
+      <button class="tab active" data-tab="首页"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2h-4v-6h-6v6H5a2 2 0 0 1-2-2Z"/></svg><span>首页</span></button>
+      <button class="tab" data-tab="发现"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>发现</span></button>
+      <button class="tab" data-tab="消息"><svg viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 9.8 9.8 0 0 1-4-.9L3 21l1.9-4.5A8.4 8.4 0 0 1 12 3.1a8.4 8.4 0 0 1 9 8.4Z"/></svg><span>消息</span><i class="badge"></i></button>
+      <button class="tab" data-tab="我的"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>我的</span></button>
+    </nav>
+  </div>
+</div>
+
+<div class="hint">个人主页 · 液态玻璃风格 &nbsp;|&nbsp; 点击 🌙 切换深浅主题</div>
+
+<script>
+(function(){
+  // 状态栏时钟
+  function updateClock(){
+    var d=new Date();
+    document.getElementById('clock').textContent =
+      String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
+  }
+  updateClock(); setInterval(updateClock,10000);
+
+  var screen=document.getElementById('screen');
+  var toast=document.getElementById('toast');
+  var toastTimer;
+  function showToast(msg){
+    toast.textContent=msg;toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer=setTimeout(function(){toast.classList.remove('show')},1600);
+  }
+
+  // 主题切换（含记忆）
+  var saved=null;
+  try{saved=localStorage.getItem('lg_theme')}catch(e){}
+  if(saved==='dark'){screen.setAttribute('data-theme','dark')}
+  document.getElementById('themeBtn').addEventListener('click',function(){
+    var isDark=screen.getAttribute('data-theme')==='dark';
+    screen.setAttribute('data-theme',isDark?'light':'dark');
+    try{localStorage.setItem('lg_theme',isDark?'light':'dark')}catch(e){}
+    showToast(isDark?'已切换为浅色模式 ✨':'已切换为深色模式 🌙');
+  });
+
+  // 主题变量在 screen 上，需要同步到根（CSS 变量写在 :root）
+  // 将变量作用域调整为 screen：复制样式表作用域
+  function scopeTheme(){
+    var s=screen.getAttribute('data-theme');
+    // 通过给 body 设置同名属性，让 :root/[data-theme=dark] 规则生效
+    document.documentElement.setAttribute('data-theme',s||'light');
+  }
+  // 初始化同步
+  if(saved==='dark'){document.documentElement.setAttribute('data-theme','dark')}
+  document.getElementById('themeBtn').addEventListener('click',scopeTheme);
+
+  // 关注按钮
+  var followBtn=document.getElementById('followBtn');
+  var following=false;
+  followBtn.addEventListener('click',function(){
+    following=!following;
+    var num=document.getElementById('statFollowers');
+    if(following){
+      followBtn.classList.add('following');
+      followBtn.querySelector('span').textContent='已关注';
+      followBtn.querySelector('svg').innerHTML='<path d="M20 6 9 17l-5-5"/>';
+      num.textContent='12.6k';
+      showToast('已关注 林屿 🎉');
+    }else{
+      followBtn.classList.remove('following');
+      followBtn.querySelector('span').textContent='关注';
+      followBtn.querySelector('svg').innerHTML='<path d="M12 5v14M5 12h14"/>';
+      showToast('已取消关注');
+    }
+  });
+
+  // 私信按钮
+  document.getElementById('msgBtn').addEventListener('click',function(){
+    showToast('私信功能演示中 💬');
+  });
+
+  // 点赞
+  document.querySelectorAll('.like-btn').forEach(function(btn){
+    btn.addEventListener('click',function(){
+      var sp=btn.querySelector('span');
+      var n=parseInt(sp.textContent,10)||0;
+      var liked=btn.classList.toggle('liked');
+      sp.textContent=liked?(n+1):(n-1);
+    });
+  });
+
+  // 底部导航
+  var tabs=document.querySelectorAll('.tab');
+  var scroll=document.getElementById('scroll');
+  tabs.forEach(function(tab){
+    tab.addEventListener('click',function(){
+      tabs.forEach(function(t){t.classList.remove('active')});
+      tab.classList.add('active');
+      var name=tab.getAttribute('data-tab');
+      if(name==='首页'){scroll.scrollTo({top:0,behavior:'smooth'})}
+      else{showToast('「'+name+'」页面演示中 🚧')}
+    });
+  });
+
+  // 快捷入口点击反馈
+  document.querySelectorAll('.qitem').forEach(function(item){
+    item.addEventListener('click',function(){showToast('打开「'+item.querySelector('.qlabel').textContent+'」')});
+  });
+
+  // 个人卡片轻微视差（仅桌面精细指针）
+  if(window.matchMedia('(pointer:fine)').matches){
+    var card=document.getElementById('profileCard');
+    card.addEventListener('mousemove',function(e){
+      var r=card.getBoundingClientRect();
+      var x=(e.clientX-r.left)/r.width-.5;
+      var y=(e.clientY-r.top)/r.height-.5;
+      card.style.transform='perspective(900px) rotateY('+(x*5)+'deg) rotateX('+(-y*5)+'deg)';
+    });
+    card.addEventListener('mouseleave',function(){card.style.transform=''});
+  }
+})();
+</script>
+</body>
+</html>

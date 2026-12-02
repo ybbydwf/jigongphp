@@ -1,0 +1,279 @@
+export const DEFAULT_SERVER = 'http://192.168.1.118'
+
+export type ApiCallback = (body: UTSJSONObject) => void
+export type ApiFail = (msg: string) => void
+
+/** 读取服务器地址（末尾去掉 /） */
+export function serverBase(): string {
+  const raw = uni.getStorageSync('server_base')
+  if (raw == null) {
+    return DEFAULT_SERVER
+  }
+  let s = raw as string
+  while (s.length > 0 && s.charAt(s.length - 1) == '/') {
+    s = s.substring(0, s.length - 1)
+  }
+  if (s == '') {
+    return DEFAULT_SERVER
+  }
+  return s
+}
+
+export function setServer(url: string): void {
+  let s = url.trim()
+  while (s.length > 0 && s.charAt(s.length - 1) == '/') {
+    s = s.substring(0, s.length - 1)
+  }
+  uni.setStorageSync('server_base', s)
+}
+
+/** 拼接可访问的图片地址 */
+export function fullUrl(path: string): string {
+  if (path == '') {
+    return ''
+  }
+  if (path.startsWith('http')) {
+    return path
+  }
+  return serverBase() + '/' + path
+}
+
+export function getStr(key: string, def: string): string {
+  const raw = uni.getStorageSync(key)
+  if (raw == null) {
+    return def
+  }
+  if (typeof raw == 'string') {
+    return raw as string
+  }
+  return def
+}
+
+export function getBool(key: string, def: boolean): boolean {
+  const raw = uni.getStorageSync(key)
+  if (raw == null) {
+    return def
+  }
+  if (typeof raw == 'boolean') {
+    return raw as boolean
+  }
+  return def
+}
+
+export function getNum(key: string, def: number): number {
+  const raw = uni.getStorageSync(key)
+  if (raw == null) {
+    return def
+  }
+  if (typeof raw == 'number') {
+    return raw as number
+  }
+  return def
+}
+
+/** UTSJSONObject 安全取值 */
+export function jNum(o: UTSJSONObject, key: string): number {
+  const v = o.get(key)
+  if (v == null) {
+    return 0
+  }
+  return v as number
+}
+
+export function jStr(o: UTSJSONObject, key: string): string {
+  const v = o.get(key)
+  if (v == null) {
+    return ''
+  }
+  return v as string
+}
+
+export function jBool(o: UTSJSONObject, key: string): boolean {
+  const v = o.get(key)
+  if (v == null) {
+    return false
+  }
+  return v as boolean
+}
+
+export function jArr(o: UTSJSONObject, key: string): UTSJSONObject[] {
+  const v = o.get(key)
+  if (v == null) {
+    return []
+  }
+  return v as UTSJSONObject[]
+}
+
+export function jStrArr(o: UTSJSONObject, key: string): string[] {
+  const v = o.get(key)
+  if (v == null) {
+    return []
+  }
+  return v as string[]
+}
+
+export function jObj(o: UTSJSONObject, key: string): UTSJSONObject | null {
+  const v = o.get(key)
+  if (v == null) {
+    return null
+  }
+  return v as UTSJSONObject
+}
+
+/** 金额展示：保留 1 位小数 */
+export function money(n: number): string {
+  return n.toFixed(1)
+}
+
+/** 数字展示：去掉无意义的小数 */
+export function numText(n: number): string {
+  const r = Math.round(n * 100) / 100
+  if (r == Math.floor(r)) {
+    return Math.floor(r).toString()
+  }
+  return r.toString()
+}
+
+export function todayStr(): string {
+  const d = new Date()
+  const m = d.getMonth() + 1
+  const day = d.getDate()
+  const mm = m < 10 ? '0' + m.toString() : m.toString()
+  const dd = day < 10 ? '0' + day.toString() : day.toString()
+  return d.getFullYear().toString() + '-' + mm + '-' + dd
+}
+
+export function monthStr(): string {
+  const d = new Date()
+  const m = d.getMonth() + 1
+  const mm = m < 10 ? '0' + m.toString() : m.toString()
+  return d.getFullYear().toString() + '-' + mm
+}
+
+// 安全字符串转数字（UTS 兼容，不依赖任何标准库）
+export function s2d(s: string): number {
+  if (s.length == 0) {
+    return 0.0
+  }
+  let neg = false
+  let i = 0
+  if (s.charAt(0) == '-') {
+    neg = true
+    i = 1
+  }
+  let whole = 0.0
+  let frac = 0.0
+  let fracScale = 1.0
+  let dot = false
+  for (; i < s.length; i++) {
+    const c = s.charAt(i)
+    if (c == '.') {
+      if (dot) {
+        return 0.0
+      }
+      dot = true
+      continue
+    }
+    const cc = c.charCodeAt(0)!
+    if (cc >= 48 && cc <= 57) {
+      const digit = cc - 48
+      if (!dot) {
+        whole = whole * 10.0 + digit
+      } else {
+        frac = frac + digit / fracScale
+        fracScale *= 10.0
+      }
+    } else {
+      return 0.0
+    }
+  }
+  const result = whole + frac
+  return neg ? -result : result
+}
+
+export function clearLogin(): void {
+  uni.setStorageSync('logged_in', false)
+  uni.setStorageSync('user_name', '')
+  uni.setStorageSync('user_phone', '')
+}
+
+/** 统一处理未登录 */
+export function checkAuth(body: UTSJSONObject): boolean {
+  const code = jNum(body, 'code')
+  if (code == 2) {
+    clearLogin()
+    uni.reLaunch({
+      url: '/pages/login/login'
+    })
+    return false
+  }
+  return true
+}
+
+export function apiGet(path: string, params: UTSJSONObject | null, ok: ApiCallback, fail: ApiFail): void {
+  let data: UTSJSONObject = {}
+  if (params != null) {
+    data = params
+  }
+  const header: UTSJSONObject = {
+    'content-type': 'application/json'
+  }
+  uni.request({
+    url: serverBase() + path,
+    method: 'GET',
+    data: data,
+    header: header,
+    timeout: 15000,
+    success: (res) => {
+      if (res.statusCode != 200) {
+        fail('服务器返回 ' + res.statusCode.toString())
+        return
+      }
+      if (res.data == null || typeof res.data != 'object') {
+        fail('返回数据格式异常，请检查服务器地址')
+        return
+      }
+      const body = res.data as UTSJSONObject
+      if (body == null) {
+        fail('返回数据格式异常')
+        return
+      }
+      ok(body)
+    },
+    fail: (err) => {
+      fail('网络连接失败：' + err.errMsg)
+    }
+  })
+}
+
+export function apiPost(path: string, params: UTSJSONObject, ok: ApiCallback, fail: ApiFail): void {
+  const header: UTSJSONObject = {
+    'content-type': 'application/json'
+  }
+  uni.request({
+    url: serverBase() + path,
+    method: 'POST',
+    data: params,
+    header: header,
+    timeout: 15000,
+    success: (res) => {
+      if (res.statusCode != 200) {
+        fail('服务器返回 ' + res.statusCode.toString())
+        return
+      }
+      if (res.data == null || typeof res.data != 'object') {
+        fail('返回数据格式异常，请检查服务器地址')
+        return
+      }
+      const body = res.data as UTSJSONObject
+      if (body == null) {
+        fail('返回数据格式异常')
+        return
+      }
+      ok(body)
+    },
+    fail: (err) => {
+      fail('网络连接失败：' + err.errMsg)
+    }
+  })
+}

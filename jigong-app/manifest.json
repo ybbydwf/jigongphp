@@ -1,0 +1,67 @@
+{
+	"name": "记工",
+	"appid": "__UNI__EE4A11F",
+	"description": "天山记工安卓客户端（uni-app x）",
+	"versionName": "1.0.0.1",
+	"versionCode": "1",
+	"transformPx": false,
+	"vueVersion": "3",
+	"locale": "zh-Hans",
+	"uni-app-x": {
+		"vapor": true,
+		"styleIsolationVersion": "2",
+		"vapor-render-target": "bytecode",
+		"vapor-default-script-lang": "ts"
+	},
+	"app": {
+		"defaultAppTheme": "light",
+		"distribute": {
+			"icons": {
+				"android": {
+					"hdpi": "static/icons/icon-72.png",
+					"xhdpi": "static/icons/icon-96.png",
+					"xxhdpi": "static/icons/icon-144.png",
+					"xxxhdpi": "static/icons/icon-192.png"
+				}
+			}
+		}
+	},
+	"app-android": {
+		"distribute": {
+			"packagename": "com.jigong.app",
+			"minSdkVersion": 23,
+			"targetSdkVersion": 33,
+			"abiFilters": [
+				"arm64-v8a",
+				"armeabi-v7a"
+			],
+			"icons": {
+				"hdpi": "C:/Users/ybbyd/Desktop/01/豆包.png",
+				"xhdpi": "C:/Users/ybbyd/Desktop/01/豆包.png",
+				"xxhdpi": "C:/Users/ybbyd/Desktop/01/豆包.png",
+				"xxxhdpi": "C:/Users/ybbyd/Desktop/01/豆包.png"
+			},
+			"splashScreens": {
+				"default": {
+					"xhdpi": "C:/Users/ybbyd/Desktop/01/豆包 (1).png",
+					"xxhdpi": "C:/Users/ybbyd/Desktop/01/豆包 (1).png",
+					"xxxhdpi": "C:/Users/ybbyd/Desktop/01/豆包 (1).png"
+				}
+			},
+			"modules": {}
+		}
+	},
+	"app-ios": {
+		"defaultAppTheme": "light",
+		"distribute": {
+			"modules": {},
+			"icons": {},
+			"splashScreens": {}
+		}
+	},
+	"web": {
+		"router": {
+			"mode": ""
+		}
+	}
+}

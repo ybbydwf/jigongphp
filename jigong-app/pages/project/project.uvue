@@ -1,0 +1,560 @@
+<template>
+  <view class="page">
+    <view class="toolbar">
+      <text class="sort-btn" @tap="openSort">排序</text>
+    </view>
+
+    <view class="tabs">
+      <view class="tab" :class="status == 1 ? 'tab-active' : ''" @tap="switchStatus(1)">
+        <text :class="status == 1 ? 'tab-text-active' : 'tab-text'">在建项目</text>
+        <view class="badge" v-if="pendingCount > 0">
+          <text class="badge-text">{{ pendingCount }}</text>
+        </view>
+      </view>
+      <view class="tab" :class="status == 2 ? 'tab-active' : ''" @tap="switchStatus(2)">
+        <text :class="status == 2 ? 'tab-text-active' : 'tab-text'">完工项目</text>
+      </view>
+    </view>
+
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="card" v-if="projects.length > 0">
+          <view class="proj-row" v-for="(p, idx) in projects" :key="p.id" @tap="openDetail(p)">
+            <view class="proj-left">
+              <text class="proj-name">{{ p.name }}</text>
+              <text class="proj-sub">班组长：{{ p.leader == '' ? '--' : p.leader }}</text>
+            </view>
+            <view class="proj-right">
+              <text class="proj-unpaid" v-if="status == 1">未付 {{ money(p.unpaid) }}</text>
+              <view class="chev"></view>
+            </view>
+          </view>
+        </view>
+        <view class="card" v-else>
+          <view class="empty-box">
+            <text class="empty-text">{{ status == 1 ? '还没有在建项目' : '还没有完工项目' }}</text>
+          </view>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view class="bottom-bar">
+      <view class="create-btn" @tap="openCreate">
+        <text class="create-text">创建项目</text>
+      </view>
+    </view>
+
+    <view v-if="createVisible" class="mask" @tap="closeCreate">
+      <view class="dialog" @tap.stop="noop">
+        <text class="dialog-title">创建项目</text>
+        <input class="dialog-input" v-model="createName" type="text" placeholder="请输入项目名称"
+          placeholder-class="input-ph" confirm-type="done" :focus="createVisible" @confirm="saveCreate" />
+        <view class="dialog-actions">
+          <view class="dlg-btn" @tap="closeCreate">
+            <text class="dlg-btn-text">取消</text>
+          </view>
+          <view class="dlg-btn dlg-btn-primary" @tap="saveCreate">
+            <text class="dlg-btn-text dlg-btn-text-white">保存</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="sortVisible" class="mask" @tap="closeSort">
+      <view class="sheet" @tap.stop="noop">
+        <view class="sheet-head">
+          <text class="sheet-cancel" @tap="closeSort">取消</text>
+          <text class="sheet-title">项目排序</text>
+          <text class="sheet-ok" @tap="saveSort">保存</text>
+        </view>
+        <text class="sort-hint">点上下箭头调整顺序</text>
+        <scroll-view class="sort-scroll" :scroll-y="true">
+          <view class="sort-item" v-for="(p, idx) in sortList" :key="p.id">
+            <text class="sort-name">{{ p.name }}</text>
+            <view class="sort-actions">
+              <view class="sort-arrow" @tap="moveUp(idx)">
+                <text class="sort-arrow-text">↑</text>
+              </view>
+              <view class="sort-arrow" @tap="moveDown(idx)">
+                <text class="sort-arrow-text">↓</text>
+              </view>
+            </view>
+          </view>
+        </scroll-view>
+      </view>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onShow } from '@dcloudio/uni-app'
+  import { apiGet, apiPost, jNum, jStr, jArr, money as apiMoney, checkAuth } from '@/utils/api.uts'
+
+  class ProjectRow {
+    id: number = 0
+    name: string = ''
+    leader: string = ''
+    unpaid: number = 0
+  }
+
+  const projects = ref<ProjectRow[]>([])
+  const sortList = ref<ProjectRow[]>([])
+  const status = ref(1)
+  const pendingCount = ref(0)
+  const createVisible = ref(false)
+  const createName = ref('')
+  const sortVisible = ref(false)
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  function money(n: number): string {
+    return apiMoney(n)
+  }
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function noop() {
+  }
+
+  function copyList(src: ProjectRow[]): ProjectRow[] {
+    const out: ProjectRow[] = []
+    for (let i = 0; i < src.length; i++) {
+      out.push(src[i])
+    }
+    return out
+  }
+
+  function loadList() {
+    apiGet('/admin/project_api.php?action=list&status=' + status.value.toString(), null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: ProjectRow[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const p = new ProjectRow()
+        p.id = jNum(o, 'id')
+        p.name = jStr(o, 'name')
+        p.leader = jStr(o, 'leader')
+        p.unpaid = jNum(o, 'unpaid')
+        list.push(p)
+      }
+      projects.value = list
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function loadCount() {
+    apiGet('/admin/project_api.php?action=list&status=1', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        return
+      }
+      pendingCount.value = jArr(body, 'data').length
+    }, (msg) => {
+    })
+  }
+
+  onShow(() => {
+    loadList()
+    loadCount()
+  })
+
+  function switchStatus(v: number) {
+    status.value = v
+    loadList()
+  }
+
+  function openDetail(p: ProjectRow) {
+    uni.setStorageSync('project_detail_id', p.id)
+    uni.navigateTo({
+      url: '/pages/project-detail/project-detail'
+    })
+  }
+
+  function openCreate() {
+    createName.value = ''
+    createVisible.value = true
+  }
+
+  function closeCreate() {
+    createVisible.value = false
+  }
+
+  function saveCreate() {
+    const name = createName.value.trim()
+    if (name == '') {
+      showToast('请输入项目名称')
+      return
+    }
+    const params: UTSJSONObject = { name: name }
+    apiPost('/admin/project_api.php?action=add', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      createVisible.value = false
+      showToast('已保存')
+      loadList()
+      loadCount()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function openSort() {
+    sortList.value = copyList(projects.value)
+    sortVisible.value = true
+  }
+
+  function closeSort() {
+    sortVisible.value = false
+  }
+
+  function moveUp(idx: number) {
+    if (idx <= 0) {
+      return
+    }
+    const list = copyList(sortList.value)
+    const tmp = list[idx - 1]
+    list[idx - 1] = list[idx]
+    list[idx] = tmp
+    sortList.value = list
+  }
+
+  function moveDown(idx: number) {
+    const list = copyList(sortList.value)
+    if (idx >= list.length - 1) {
+      return
+    }
+    const tmp = list[idx + 1]
+    list[idx + 1] = list[idx]
+    list[idx] = tmp
+    sortList.value = list
+  }
+
+  function saveSort() {
+    const ids: number[] = []
+    for (let i = 0; i < sortList.value.length; i++) {
+      ids.push(sortList.value[i].id)
+    }
+    const params: UTSJSONObject = { ids: ids }
+    apiPost('/admin/project_api.php?action=sort', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      sortVisible.value = false
+      showToast('排序已保存')
+      loadList()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .toolbar {
+    height: 76rpx;
+    padding: 0 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    background-color: #ffffff;
+  }
+
+  .sort-btn {
+    font-size: 27rpx;
+    color: #2f6be6;
+  }
+
+  .tabs {
+    display: flex;
+    flex-direction: row;
+    background-color: #ffffff;
+    padding: 10rpx 24rpx 18rpx 24rpx;
+    margin-bottom: 20rpx;
+  }
+
+  .tab {
+    flex: 1;
+    height: 72rpx;
+    border-radius: 12rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .tab-active {
+    background-color: #eaf1ff;
+  }
+
+  .tab-text {
+    font-size: 27rpx;
+    color: #6b6b73;
+  }
+
+  .tab-text-active {
+    font-size: 27rpx;
+    color: #2f6be6;
+    font-weight: 600;
+  }
+
+  .badge {
+    margin-left: 8rpx;
+    min-width: 30rpx;
+    height: 30rpx;
+    border-radius: 15rpx;
+    background-color: #e8474b;
+    padding: 0 8rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .badge-text {
+    font-size: 19rpx;
+    color: #ffffff;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 0 24rpx;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    overflow: hidden;
+  }
+
+  .proj-row {
+    min-height: 118rpx;
+    padding: 22rpx 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .proj-left {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .proj-name {
+    font-size: 30rpx;
+    color: #222226;
+    font-weight: 500;
+  }
+
+  .proj-sub {
+    margin-top: 8rpx;
+    font-size: 23rpx;
+    color: #9a9aa0;
+  }
+
+  .proj-right {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .proj-unpaid {
+    font-size: 28rpx;
+    color: #e8474b;
+    font-weight: 600;
+  }
+
+  .chev {
+    width: 16rpx;
+    height: 16rpx;
+    margin-left: 14rpx;
+    border-top-width: 3rpx;
+    border-top-style: solid;
+    border-top-color: #c8c8ce;
+    border-right-width: 3rpx;
+    border-right-style: solid;
+    border-right-color: #c8c8ce;
+  }
+
+  .empty-box {
+    padding: 80rpx 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .empty-text {
+    font-size: 26rpx;
+    color: #9a9aa0;
+  }
+
+  .bottom-space {
+    height: 160rpx;
+  }
+
+  .bottom-bar {
+    padding: 16rpx 24rpx 26rpx 24rpx;
+    background-color: #ffffff;
+    border-top-width: 1rpx;
+    border-top-style: solid;
+    border-top-color: #f2f2f5;
+  }
+
+  .create-btn {
+    height: 88rpx;
+    border-radius: 16rpx;
+    background-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .create-text {
+    font-size: 30rpx;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .dialog-input {
+    margin-top: 28rpx;
+    height: 84rpx;
+    border-radius: 12rpx;
+    background-color: #f7f8fa;
+    padding: 0 22rpx;
+    font-size: 28rpx;
+  }
+
+  .input-ph {
+    color: #b9b9bf;
+    font-size: 26rpx;
+  }
+
+  .sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background-color: #ffffff;
+    border-radius: 28rpx 28rpx 0 0;
+    padding-bottom: 30rpx;
+  }
+
+  .sheet-head {
+    height: 100rpx;
+    padding: 0 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .sheet-title {
+    font-size: 30rpx;
+    font-weight: 600;
+    color: #222226;
+  }
+
+  .sheet-cancel {
+    font-size: 28rpx;
+    color: #6b6b73;
+  }
+
+  .sheet-ok {
+    font-size: 28rpx;
+    color: #2f6be6;
+    font-weight: 500;
+  }
+
+  .sort-hint {
+    padding: 0 28rpx 10rpx 28rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .sort-scroll {
+    max-height: 620rpx;
+  }
+
+  .sort-item {
+    height: 100rpx;
+    padding: 0 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-top-width: 1rpx;
+    border-top-style: solid;
+    border-top-color: #f2f2f5;
+  }
+
+  .sort-name {
+    flex: 1;
+    font-size: 28rpx;
+    color: #222226;
+  }
+
+  .sort-actions {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .sort-arrow {
+    width: 64rpx;
+    height: 64rpx;
+    margin-left: 10rpx;
+    border-radius: 12rpx;
+    background-color: #f2f6ff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .sort-arrow-text {
+    font-size: 30rpx;
+    color: #2f6be6;
+  }
+</style>

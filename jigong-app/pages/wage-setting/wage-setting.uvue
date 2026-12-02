@@ -1,0 +1,319 @@
+<template>
+  <view class="page">
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="card">
+          <view class="field">
+            <text class="field-label">工种</text>
+            <input class="field-input" v-model="jobName" type="text" placeholder="如 大工 / 小工 / 钢筋工"
+              placeholder-class="input-ph" confirm-type="next" :focus="focusKey == 'name'"
+              @confirm="nextFocus('name')" />
+          </view>
+          <view class="field">
+            <text class="field-label">每天工资</text>
+            <input class="field-input" v-model="jobWage" type="digit" placeholder="元/天"
+              placeholder-class="input-ph" confirm-type="next" :focus="focusKey == 'wage'"
+              @confirm="nextFocus('wage')" />
+            <text class="field-suffix">元/天</text>
+          </view>
+          <view class="field">
+            <text class="field-label">计工时长</text>
+            <input class="field-input" v-model="jobHours" type="digit" placeholder="10"
+              placeholder-class="input-ph" confirm-type="done" :focus="focusKey == 'hours'"
+              @confirm="nextFocus('hours')" />
+            <text class="field-suffix">小时算1个工</text>
+          </view>
+        </view>
+
+        <text class="tip-text">每天工资 ÷ 计工时长 = 每小时工资，加班和小时工都按此计算。工地常见 10 小时算 1 个工。</text>
+
+        <view class="save-btn" @tap="save">
+          <text class="save-btn-text">{{ saving ? '保存中…' : '保 存' }}</text>
+        </view>
+
+        <view class="delete-btn" v-if="jobId > 0" @tap="openDelete">
+          <text class="delete-btn-text">删除该工种</text>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view v-if="deleteVisible" class="mask" @tap="closeDelete">
+      <view class="dialog" @tap.stop="noop">
+        <text class="dialog-title">删除工种</text>
+        <text class="dialog-text">删除该工种后，使用该工种的成员将变为未设工种，确定删除吗？</text>
+        <view class="dialog-actions">
+          <view class="dlg-btn" @tap="closeDelete">
+            <text class="dlg-btn-text">取消</text>
+          </view>
+          <view class="dlg-btn dlg-btn-primary" @tap="doDelete">
+            <text class="dlg-btn-text dlg-btn-text-white">删除</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onLoad } from '@dcloudio/uni-app'
+  import { apiGet, apiPost, jNum, jStr, jObj, checkAuth, numText, s2d } from '@/utils/api.uts'
+
+  const jobId = ref(0)
+  const jobName = ref('')
+  const jobWage = ref('')
+  const jobHours = ref('10')
+  const focusKey = ref('')
+  const saving = ref(false)
+  const deleteVisible = ref(false)
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function noop() {
+  }
+
+  function loadJob() {
+    const id = jobId.value
+    if (id <= 0) {
+      jobHours.value = '10'
+      return
+    }
+    apiGet('/admin/job_api.php?action=get&id=' + id.toString(), null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const d = jObj(body, 'data')
+      if (d == null) {
+        return
+      }
+      jobName.value = jStr(d, 'name')
+      jobWage.value = numText(jNum(d, 'wage'))
+      const h = jNum(d, 'hours')
+      jobHours.value = h > 0 ? numText(h) : '10'
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  onLoad((options) => {
+    const raw = uni.getStorageSync('wage_job_id')
+    let id = 0
+    if (raw != null && typeof raw == 'number') {
+      id = raw as number
+    }
+    jobId.value = id
+    loadJob()
+  })
+
+  // 底层：save — 被 nextFocus 调用
+  function save() {
+    if (saving.value) {
+      return
+    }
+    const name = jobName.value.trim()
+    const wage = s2d(jobWage.value)
+    const hours = s2d(jobHours.value)
+    if (name == '') {
+      showToast('请输入工种名称')
+      focusKey.value = 'name'
+      return
+    }
+    if (wage < 0 || jobWage.value.trim() == '') {
+      showToast('请输入每天工资')
+      focusKey.value = 'wage'
+      return
+    }
+    if (hours <= 0 || hours > 24) {
+      showToast('计工时长需在 1~24 小时之间')
+      focusKey.value = 'hours'
+      return
+    }
+    const url = jobId.value > 0 ? '/admin/job_api.php?action=update' : '/admin/job_api.php?action=add'
+    let params: UTSJSONObject = {
+      name: name,
+      wage: wage,
+      hours: hours
+    }
+    if (jobId.value > 0) {
+      params = {
+        id: jobId.value,
+        name: name,
+        wage: wage,
+        hours: hours
+      }
+    }
+    saving.value = true
+    apiPost(url, params, (body) => {
+      saving.value = false
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      showToast('已保存')
+      setTimeout(() => {
+        uni.navigateBack()
+      }, 400)
+    }, (msg) => {
+      saving.value = false
+      showToast(msg)
+    })
+  }
+
+  // 上层：nextFocus — 调 save
+  function nextFocus(key: string) {
+    if (key == 'name') {
+      focusKey.value = 'wage'
+    } else if (key == 'wage') {
+      focusKey.value = 'hours'
+    } else {
+      focusKey.value = ''
+      save()
+    }
+  }
+
+  function openDelete() {
+    deleteVisible.value = true
+  }
+
+  function closeDelete() {
+    deleteVisible.value = false
+  }
+
+  function doDelete() {
+    deleteVisible.value = false
+    const params: UTSJSONObject = { id: jobId.value }
+    apiPost('/admin/job_api.php?action=delete', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      showToast('已删除')
+      setTimeout(() => {
+        uni.navigateBack()
+      }, 400)
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 20rpx 24rpx 0 24rpx;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    overflow: hidden;
+  }
+
+  .field {
+    height: 104rpx;
+    padding: 0 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .field-label {
+    width: 180rpx;
+    font-size: 28rpx;
+    color: #222226;
+  }
+
+  .field-input {
+    flex: 1;
+    height: 88rpx;
+    font-size: 28rpx;
+    color: #222226;
+  }
+
+  .field-suffix {
+    font-size: 23rpx;
+    color: #9a9aa0;
+  }
+
+  .input-ph {
+    color: #b9b9bf;
+    font-size: 26rpx;
+  }
+
+  .tip-text {
+    padding: 18rpx 10rpx 0 10rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+    line-height: 36rpx;
+  }
+
+  .save-btn {
+    margin-top: 30rpx;
+    height: 88rpx;
+    border-radius: 16rpx;
+    background-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .save-btn-text {
+    font-size: 30rpx;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .delete-btn {
+    margin-top: 22rpx;
+    height: 88rpx;
+    border-radius: 16rpx;
+    background-color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .delete-btn-text {
+    font-size: 29rpx;
+    color: #e8474b;
+  }
+
+  .bottom-space {
+    height: 50rpx;
+  }
+</style>

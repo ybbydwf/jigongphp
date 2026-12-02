@@ -1,0 +1,448 @@
+<template>
+  <view class="page">
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="amount-card">
+          <text class="amount-label">单人合计（元）</text>
+          <text class="amount-num">{{ fmtMoney(mTotal) }}</text>
+          <view class="amount-sub-row">
+            <text class="amount-sub">记录总额 {{ fmtMoney(gTotal) }} 元</text>
+            <text class="amount-sub">共 {{ mCount.toString() }} 人</text>
+          </view>
+        </view>
+
+        <view class="card">
+          <view class="row">
+            <text class="row-label">项目</text>
+            <text class="row-value">{{ projectName }}</text>
+          </view>
+          <view class="row">
+            <text class="row-label">日期</text>
+            <text class="row-value">{{ workDate }}</text>
+          </view>
+          <view class="row">
+            <text class="row-label">类型</text>
+            <text class="row-value">{{ workTypeLabel }}</text>
+          </view>
+          <view class="row" v-if="memberName != ''">
+            <text class="row-label">成员</text>
+            <text class="row-value">{{ memberName }}{{ jobType == '' ? '' : ' · ' + jobType }}</text>
+          </view>
+          <view class="row" v-if="attendanceLabel != ''">
+            <text class="row-label">出勤</text>
+            <text class="row-value">{{ attendanceLabel }}</text>
+          </view>
+          <view class="row">
+            <text class="row-label">工数</text>
+            <text class="row-value">{{ fmtNum(workQty) }}</text>
+          </view>
+          <view class="row" v-if="overtime > 0">
+            <text class="row-label">加班</text>
+            <text class="row-value">{{ fmtNum(overtime) }} 小时</text>
+          </view>
+          <view class="row" v-if="mFee > 0">
+            <text class="row-label">其他费用（单人）</text>
+            <text class="row-value">{{ fmtMoney(mFee) }} 元</text>
+          </view>
+          <view class="row" v-if="pieceContent != ''">
+            <text class="row-label">计件内容</text>
+            <text class="row-value">{{ pieceContent }}</text>
+          </view>
+          <view class="row" v-if="shortWage > 0">
+            <text class="row-label">短工工资</text>
+            <text class="row-value">{{ fmtMoney(shortWage) }} 元/人</text>
+          </view>
+        </view>
+
+        <view class="card card-pad" v-if="feeList.length > 0">
+          <text class="block-title">其他费用明细</text>
+          <view class="fee-line" v-for="(e, idx) in feeList" :key="idx">
+            <text class="fee-name">{{ e.title }}</text>
+            <text class="fee-money">{{ fmtMoney(e.amount) }} 元</text>
+          </view>
+        </view>
+
+        <view class="card card-pad" v-if="remark != ''">
+          <text class="block-title">备注</text>
+          <text class="remark-text">{{ remark }}</text>
+        </view>
+
+        <view class="card card-pad" v-if="imgList.length > 0">
+          <text class="block-title">备注图片</text>
+          <view class="img-row">
+            <image class="img-item" v-for="(img, idx) in imgList" :key="idx" :src="buildImgUrl(img)"
+              mode="aspectFill"></image>
+          </view>
+        </view>
+
+        <view class="card">
+          <view class="row">
+            <text class="row-label">记录人</text>
+            <text class="row-value">{{ recorder }}</text>
+          </view>
+          <view class="row">
+            <text class="row-label">记录时间</text>
+            <text class="row-value">{{ createdAt }}</text>
+          </view>
+        </view>
+
+        <view class="delete-btn" @tap="askDelete">
+          <text class="delete-text">删除这条流水</text>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view v-if="confirmVisible" class="mask" @tap="closeConfirm">
+      <view class="dialog" @tap.stop="noop">
+        <text class="dialog-title">删除确认</text>
+        <text class="dialog-text">删除后无法恢复，确定删除吗？</text>
+        <view class="dialog-actions">
+          <view class="dlg-btn" @tap="closeConfirm">
+            <text class="dlg-btn-text">取消</text>
+          </view>
+          <view class="dlg-btn dlg-btn-primary" @tap="doDelete">
+            <text class="dlg-btn-text dlg-btn-text-white">删除</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onShow } from '@dcloudio/uni-app'
+  import { apiGet, apiPost, jNum, jStr, jArr, jObj, jStrArr, money as apiMoney, numText as apiNumText, getNum, fullUrl, checkAuth } from '@/utils/api.uts'
+
+  class ExpenseRow {
+    title: string = ''
+    amount: number = 0
+  }
+
+  const rid = ref(0)
+  const mid = ref(0)
+  const projectName = ref('')
+  const workDate = ref('')
+  const workType = ref('point')
+  const memberName = ref('')
+  const jobType = ref('')
+  const attendance = ref('')
+  const workQty = ref(0)
+  const overtime = ref(0)
+  const mFee = ref(0)
+  const mTotal = ref(0)
+  const gTotal = ref(0)
+  const mCount = ref(0)
+  const pieceContent = ref('')
+  const shortWage = ref(0)
+  const remark = ref('')
+  const recorder = ref('')
+  const createdAt = ref('')
+  const feeList = ref<ExpenseRow[]>([])
+  const imgList = ref<string[]>([])
+  const confirmVisible = ref(false)
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  const workTypeLabel = ref('点工')
+  const attendanceLabel = ref('')
+
+  function fmtMoney(n: number): string {
+    return apiMoney(n)
+  }
+
+  function fmtNum(n: number): string {
+    return apiNumText(n)
+  }
+
+  function buildImgUrl(p: string): string {
+    return fullUrl(p)
+  }
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function loadDetail() {
+    let path = '/admin/record_api.php?action=detail&record_id=' + rid.value.toString()
+    if (mid.value > 0) {
+      path += '&member_id=' + mid.value.toString()
+    }
+    apiGet(path, null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const data = jObj(body, 'data')
+      if (data == null) {
+        return
+      }
+      projectName.value = jStr(data, 'project_name')
+      workDate.value = jStr(data, 'work_date')
+      workType.value = jStr(data, 'work_type')
+      overtime.value = jNum(data, 'overtime')
+      mFee.value = jNum(data, 'member_fee')
+      mTotal.value = jNum(data, 'member_total')
+      gTotal.value = jNum(data, 'total')
+      mCount.value = jNum(data, 'member_count')
+      pieceContent.value = jStr(data, 'piece_content')
+      shortWage.value = jNum(data, 'short_wage')
+      remark.value = jStr(data, 'remark')
+      recorder.value = jStr(data, 'recorder')
+      createdAt.value = jStr(data, 'created_at')
+
+      const m = jObj(data, 'member')
+      if (m != null) {
+        memberName.value = jStr(m, 'name')
+        jobType.value = jStr(m, 'job_type')
+        attendance.value = jStr(m, 'attendance')
+        workQty.value = jNum(m, 'work_qty')
+        if (mid.value == 0) {
+          mid.value = jNum(m, 'id')
+        }
+      }
+
+      if (workType.value == 'hour') {
+        workTypeLabel.value = '小时工'
+      } else if (workType.value == 'piece') {
+        workTypeLabel.value = '计件'
+      } else if (workType.value == 'short') {
+        workTypeLabel.value = '短工'
+      } else {
+        workTypeLabel.value = '点工'
+      }
+
+      if (attendance.value == 'full') {
+        attendanceLabel.value = '全工'
+      } else if (attendance.value == 'half_am') {
+        attendanceLabel.value = '上午'
+      } else if (attendance.value == 'half_pm') {
+        attendanceLabel.value = '下午'
+      } else if (attendance.value == 'rest') {
+        attendanceLabel.value = '休息'
+      } else if (attendance.value == 'custom') {
+        attendanceLabel.value = '自定义'
+      } else if (attendance.value == 'hour') {
+        attendanceLabel.value = '小时'
+      } else {
+        attendanceLabel.value = ''
+      }
+
+      const expArr = jArr(data, 'expenses')
+      const el: ExpenseRow[] = []
+      for (let i = 0; i < expArr.length; i++) {
+        const e = new ExpenseRow()
+        e.title = jStr(expArr[i], 'title')
+        e.amount = jNum(expArr[i], 'amount')
+        el.push(e)
+      }
+      feeList.value = el
+
+      imgList.value = jStrArr(data, 'images')
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  onShow(() => {
+    rid.value = getNum('detail_record_id', 0)
+    mid.value = getNum('detail_member_id', 0)
+    if (rid.value > 0) {
+      loadDetail()
+    }
+  })
+
+  function noop() {
+  }
+
+  function askDelete() {
+    confirmVisible.value = true
+  }
+
+  function closeConfirm() {
+    confirmVisible.value = false
+  }
+
+  function doDelete() {
+    confirmVisible.value = false
+    const params: UTSJSONObject = {
+      id: rid.value,
+      member_id: mid.value
+    }
+    apiPost('/admin/record_api.php?action=delete', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      showToast('已删除')
+      setTimeout(() => {
+        uni.navigateBack({})
+      }, 800)
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 24rpx 24rpx 0 24rpx;
+  }
+
+  .amount-card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    padding: 30rpx 32rpx;
+    margin-bottom: 20rpx;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .amount-label {
+    font-size: 24rpx;
+    color: #9a9aa0;
+  }
+
+  .amount-num {
+    margin-top: 10rpx;
+    font-size: 58rpx;
+    color: #e8474b;
+    font-weight: 600;
+  }
+
+  .amount-sub-row {
+    margin-top: 12rpx;
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+  }
+
+  .amount-sub {
+    font-size: 23rpx;
+    color: #9a9aa0;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    margin-bottom: 20rpx;
+    overflow: hidden;
+  }
+
+  .card-pad {
+    padding: 26rpx 28rpx;
+  }
+
+  .row {
+    min-height: 88rpx;
+    padding: 0 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f5f5f7;
+  }
+
+  .row-label {
+    font-size: 27rpx;
+    color: #6b6b73;
+  }
+
+  .row-value {
+    font-size: 27rpx;
+    color: #222226;
+  }
+
+  .block-title {
+    font-size: 28rpx;
+    color: #222226;
+    font-weight: 500;
+  }
+
+  .fee-line {
+    margin-top: 18rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .fee-name {
+    font-size: 26rpx;
+    color: #6b6b73;
+  }
+
+  .fee-money {
+    font-size: 26rpx;
+    color: #222226;
+  }
+
+  .remark-text {
+    margin-top: 16rpx;
+    font-size: 26rpx;
+    color: #6b6b73;
+    line-height: 42rpx;
+  }
+
+  .img-row {
+    margin-top: 18rpx;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .img-item {
+    width: 180rpx;
+    height: 180rpx;
+    border-radius: 12rpx;
+    margin-right: 14rpx;
+    margin-bottom: 14rpx;
+    background-color: #f2f3f5;
+  }
+
+  .delete-btn {
+    margin-top: 10rpx;
+    height: 88rpx;
+    border-radius: 16rpx;
+    background-color: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .delete-text {
+    font-size: 29rpx;
+    color: #e8474b;
+  }
+
+  .bottom-space {
+    height: 60rpx;
+  }
+</style>

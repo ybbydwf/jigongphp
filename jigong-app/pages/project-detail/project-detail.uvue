@@ -1,0 +1,539 @@
+<template>
+  <view class="page">
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="name-head">
+          <text class="name-big">{{ name }}</text>
+        </view>
+
+        <view class="card">
+          <view class="row" @tap="openText('name')">
+            <text class="row-label">项目名称</text>
+            <view class="row-right">
+              <text class="row-strong">{{ name }}</text>
+              <text class="row-link">修改</text>
+            </view>
+          </view>
+          <view class="row" @tap="openText('leader')">
+            <text class="row-label">班组长：{{ leader == '' ? '--' : leader }}</text>
+            <text class="row-link">转让</text>
+          </view>
+          <view class="row" @tap="openMembers">
+            <text class="row-label">成员管理</text>
+            <view class="chev"></view>
+          </view>
+          <view class="row" @tap="openWage">
+            <text class="row-label">工资管理</text>
+            <view class="chev"></view>
+          </view>
+          <view class="row">
+            <text class="row-label">记工提醒</text>
+            <view class="switch" :class="remind ? 'switch-on' : ''" @tap="toggleRemind">
+              <view class="switch-dot" :class="remind ? 'switch-dot-on' : ''"></view>
+            </view>
+          </view>
+          <view class="row" @tap="openShare">
+            <text class="row-label">设置代班</text>
+            <view class="chev"></view>
+          </view>
+          <view class="row">
+            <text class="row-label">未付工钱</text>
+            <text class="row-red">{{ money(unpaid) }} 元</text>
+          </view>
+          <view class="row row-tall">
+            <view class="row-left">
+              <text class="row-label">隐藏项目</text>
+              <text class="row-desc">隐藏后该项目在首页不显示且饼图不显示</text>
+            </view>
+            <view class="switch" :class="hidden ? 'switch-on' : ''" @tap="toggleHidden">
+              <view class="switch-dot" :class="hidden ? 'switch-dot-on' : ''"></view>
+            </view>
+          </view>
+        </view>
+
+        <view class="card">
+          <view class="row row-center" @tap="tapStatusBtn">
+            <text class="row-finish">{{ status == 1 ? '项目设为已完工' : '恢复为在建项目' }}</text>
+          </view>
+        </view>
+
+        <view class="card">
+          <view class="row row-center" @tap="askDelete">
+            <text class="row-danger">删除项目</text>
+          </view>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view v-if="textVisible" class="mask" @tap="closeText">
+      <view class="dialog" @tap.stop="noop">
+        <text class="dialog-title">{{ textTitle }}</text>
+        <input class="dialog-input" v-model="textValue" type="text" :focus="textVisible"
+          :placeholder="textMode == 'name' ? '请输入项目名称' : '请输入班组长姓名'" placeholder-class="input-ph"
+          confirm-type="done" @confirm="saveText" />
+        <view class="dialog-actions">
+          <view class="dlg-btn" @tap="closeText">
+            <text class="dlg-btn-text">取消</text>
+          </view>
+          <view class="dlg-btn dlg-btn-primary" @tap="saveText">
+            <text class="dlg-btn-text dlg-btn-text-white">保存</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="confirmVisible" class="mask" @tap="closeConfirm">
+      <view class="dialog" @tap.stop="noop">
+        <text class="dialog-title">{{ confirmTitle }}</text>
+        <text class="dialog-text">{{ confirmText }}</text>
+        <view class="dialog-actions">
+          <view class="dlg-btn" @tap="closeConfirm">
+            <text class="dlg-btn-text">取消</text>
+          </view>
+          <view class="dlg-btn dlg-btn-primary" @tap="confirmOk">
+            <text class="dlg-btn-text dlg-btn-text-white">{{ confirmOkText }}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onLoad } from '@dcloudio/uni-app'
+  import { apiGet, apiPost, jNum, jStr, jObj, jBool, money as apiMoney, checkAuth } from '@/utils/api.uts'
+
+  const projectId = ref(0)
+  const name = ref('')
+  const leader = ref('')
+  const remind = ref(false)
+  const hidden = ref(false)
+  const status = ref(1)
+  const unpaid = ref(0)
+  const textVisible = ref(false)
+  const textMode = ref('name')
+  const textTitle = ref('')
+  const textValue = ref('')
+  const confirmVisible = ref(false)
+  const confirmMode = ref('')
+  const confirmTitle = ref('提示')
+  const confirmText = ref('')
+  const confirmOkText = ref('确定')
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  function money(n: number): string {
+    return apiMoney(n)
+  }
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function noop() {
+  }
+
+  function loadDetail() {
+    const id = projectId.value
+    if (id <= 0) {
+      return
+    }
+    apiGet('/admin/project_api.php?action=get&id=' + id.toString(), null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const d = jObj(body, 'data')
+      if (d == null) {
+        return
+      }
+      name.value = jStr(d, 'name')
+      leader.value = jStr(d, 'leader')
+      remind.value = jNum(d, 'remind') == 1
+      hidden.value = jNum(d, 'hidden') == 1
+      status.value = jNum(d, 'status')
+      unpaid.value = jNum(d, 'unpaid')
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  onLoad((options) => {
+    const raw = uni.getStorageSync('project_detail_id')
+    let id = 0
+    if (raw != null && typeof raw == 'number') {
+      id = raw as number
+    }
+    projectId.value = id
+    loadDetail()
+  })
+
+  function openText(mode: string) {
+    textMode.value = mode
+    if (mode == 'name') {
+      textTitle.value = '修改项目名称'
+      textValue.value = name.value
+    } else {
+      textTitle.value = '转让班组长'
+      textValue.value = leader.value
+    }
+    textVisible.value = true
+  }
+
+  function closeText() {
+    textVisible.value = false
+  }
+
+  function saveText() {
+    const val = textValue.value.trim()
+    if (val == '') {
+      showToast(textMode.value == 'name' ? '请输入项目名称' : '请输入班组长姓名')
+      return
+    }
+    const url = textMode.value == 'name'
+      ? '/admin/project_api.php?action=update'
+      : '/admin/project_api.php?action=transfer'
+    const params: UTSJSONObject = textMode.value == 'name'
+      ? { id: projectId.value, name: val }
+      : { id: projectId.value, leader: val }
+    apiPost(url, params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      textVisible.value = false
+      showToast('已保存')
+      loadDetail()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function toggleRemind() {
+    const target = !remind.value
+    const params: UTSJSONObject = {
+      id: projectId.value,
+      remind: target ? 1 : 0
+    }
+    apiPost('/admin/project_api.php?action=setting', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      remind.value = target
+      showToast(target ? '已开启记工提醒' : '已关闭记工提醒')
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function toggleHidden() {
+    const target = !hidden.value
+    const params: UTSJSONObject = {
+      id: projectId.value,
+      hidden: target ? 1 : 0
+    }
+    apiPost('/admin/project_api.php?action=setting', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      hidden.value = target
+      showToast(target ? '项目已隐藏' : '项目已取消隐藏')
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function openMembers() {
+    uni.navigateTo({
+      url: '/pages/member/member'
+    })
+  }
+
+  function openWage() {
+    uni.navigateTo({
+      url: '/pages/wage/wage'
+    })
+  }
+
+  function openShare() {
+    uni.setStorageSync('share_tab', 'sub')
+    uni.navigateTo({
+      url: '/pages/share/share'
+    })
+  }
+
+  function doRestore() {
+    const params: UTSJSONObject = { id: projectId.value }
+    apiPost('/admin/project_api.php?action=restore', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      showToast('已恢复在建')
+      loadDetail()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function tapStatusBtn() {
+    if (status.value != 1) {
+      doRestore()
+      return
+    }
+    confirmMode.value = 'finish'
+    confirmTitle.value = '提示'
+    confirmText.value = '确定将该项目的状态设为「已完工」吗？'
+    confirmOkText.value = '确定'
+    confirmVisible.value = true
+  }
+
+  function askDelete() {
+    confirmMode.value = 'delete'
+    confirmTitle.value = '删除项目'
+    confirmText.value = '删除后该项目的记工与付款记录将无法查看，确定删除吗？'
+    confirmOkText.value = '删除'
+    confirmVisible.value = true
+  }
+
+  function closeConfirm() {
+    confirmVisible.value = false
+  }
+
+  function doFinish() {
+    const params: UTSJSONObject = { id: projectId.value }
+    apiPost('/admin/project_api.php?action=finish', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      showToast('已设为完工')
+      setTimeout(() => {
+        uni.navigateBack()
+      }, 400)
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function doDelete() {
+    const params: UTSJSONObject = { id: projectId.value }
+    apiPost('/admin/project_api.php?action=delete', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      showToast('项目已删除')
+      setTimeout(() => {
+        uni.navigateBack()
+      }, 400)
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function confirmOk() {
+    confirmVisible.value = false
+    if (confirmMode.value == 'finish') {
+      doFinish()
+    } else {
+      doDelete()
+    }
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 20rpx 24rpx 0 24rpx;
+  }
+
+  .name-head {
+    padding: 10rpx 0 24rpx 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .name-big {
+    font-size: 36rpx;
+    font-weight: 600;
+    color: #222226;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    margin-bottom: 20rpx;
+    overflow: hidden;
+  }
+
+  .row {
+    min-height: 108rpx;
+    padding: 0 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .row-tall {
+    min-height: 130rpx;
+  }
+
+  .row-center {
+    justify-content: center;
+  }
+
+  .row-left {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .row-right {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .row-label {
+    font-size: 29rpx;
+    color: #222226;
+  }
+
+  .row-desc {
+    margin-top: 8rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .row-strong {
+    font-size: 28rpx;
+    color: #222226;
+    font-weight: 500;
+  }
+
+  .row-link {
+    margin-left: 16rpx;
+    font-size: 26rpx;
+    color: #2f6be6;
+  }
+
+  .row-red {
+    font-size: 32rpx;
+    color: #e8474b;
+    font-weight: 600;
+  }
+
+  .row-finish {
+    font-size: 30rpx;
+    color: #2f6be6;
+    font-weight: 500;
+  }
+
+  .row-danger {
+    font-size: 30rpx;
+    color: #e8474b;
+    font-weight: 500;
+  }
+
+  .chev {
+    width: 16rpx;
+    height: 16rpx;
+    border-top-width: 3rpx;
+    border-top-style: solid;
+    border-top-color: #c8c8ce;
+    border-right-width: 3rpx;
+    border-right-style: solid;
+    border-right-color: #c8c8ce;
+  }
+
+  .switch {
+    width: 92rpx;
+    height: 52rpx;
+    border-radius: 26rpx;
+    background-color: #e5e6ea;
+    padding: 4rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .switch-on {
+    background-color: #2f6be6;
+  }
+
+  .switch-dot {
+    width: 44rpx;
+    height: 44rpx;
+    border-radius: 22rpx;
+    background-color: #ffffff;
+  }
+
+  .switch-dot-on {
+    margin-left: 40rpx;
+  }
+
+  .dialog-input {
+    margin-top: 28rpx;
+    height: 84rpx;
+    border-radius: 12rpx;
+    background-color: #f7f8fa;
+    padding: 0 22rpx;
+    font-size: 28rpx;
+  }
+
+  .input-ph {
+    color: #b9b9bf;
+    font-size: 26rpx;
+  }
+
+  .bottom-space {
+    height: 50rpx;
+  }
+</style>

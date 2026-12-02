@@ -1,0 +1,333 @@
+<template>
+  <view class="page">
+    <view class="head">
+      <text class="title">注册账号</text>
+      <text class="sub">用手机号注册，数据只属于你自己</text>
+    </view>
+
+    <view class="card">
+      <view class="field">
+        <text class="field-label">用户名</text>
+        <input class="field-input" v-model="username" type="text" placeholder="请输入用户名"
+          placeholder-class="field-ph" confirm-type="next" :focus="focusKey == 'username'"
+          @confirm="nextFocus('username')" />
+      </view>
+      <view class="field">
+        <text class="field-label">手机号</text>
+        <input class="field-input" v-model="phone" type="number" placeholder="请输入 11 位手机号"
+          placeholder-class="field-ph" confirm-type="next" :focus="focusKey == 'phone'"
+          @confirm="nextFocus('phone')" />
+      </view>
+      <view class="field">
+        <text class="field-label">密码</text>
+        <input class="field-input" v-model="password" :password="true" placeholder="至少 6 位"
+          placeholder-class="field-ph" confirm-type="next" :focus="focusKey == 'password'"
+          @confirm="nextFocus('password')" />
+      </view>
+      <view class="field">
+        <text class="field-label">验证码</text>
+        <input class="field-input" v-model="captcha" type="text" placeholder="输入右侧验证码"
+          placeholder-class="field-ph" confirm-type="done" :focus="focusKey == 'captcha'"
+          @confirm="nextFocus('captcha')" />
+        <view class="captcha-box" @tap="loadCaptcha">
+          <text class="captcha-text">{{ captchaCode == '' ? '加载中' : captchaCode }}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="submit-btn" @tap="doRegister">
+      <text class="submit-btn-text">{{ busy ? '注册中…' : '注册并登录' }}</text>
+    </view>
+
+    <view class="switch-line" @tap="goLogin">
+      <text class="switch-text">已有账号？</text>
+      <text class="switch-link">去登录</text>
+    </view>
+
+    <view class="server-tip" @tap="openSettings">
+      <text class="server-text">服务器：{{ serverText }}</text>
+      <text class="server-change">修改</text>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onShow } from '@dcloudio/uni-app'
+  import { apiGet, apiPost, jNum, jStr, serverBase } from '@/utils/api.uts'
+
+  const username = ref('')
+  const phone = ref('')
+  const password = ref('')
+  const captcha = ref('')
+  const captchaCode = ref('')
+  const focusKey = ref('')
+  const busy = ref(false)
+  const serverText = ref(serverBase())
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function loadCaptcha() {
+    captchaCode.value = ''
+    const t = new Date().getTime().toString()
+    apiGet('/admin/captcha.php?format=json&t=' + t, null, (body) => {
+      captchaCode.value = jStr(body, 'code')
+    }, (msg) => {
+      showToast('验证码加载失败')
+    })
+  }
+
+  onShow(() => {
+    serverText.value = serverBase()
+    loadCaptcha()
+  })
+
+  function validPhone(s: string): boolean {
+    if (s.length != 11) {
+      return false
+    }
+    if (s.charAt(0) != '1') {
+      return false
+    }
+    const second = s.charAt(1)
+    if (second == '0' || second == '1' || second == '2') {
+      return false
+    }
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charAt(i)
+      const c = ch.charCodeAt(0)!
+      if (c < 48 || c > 57) {
+        return false
+      }
+    }
+    return true
+  }
+
+  // 底层：doRegister — 被 nextFocus 调用
+  function doRegister() {
+    if (busy.value) {
+      return
+    }
+    const nm = username.value.trim()
+    const ph = phone.value.trim()
+    const pwd = password.value
+    const cap = captcha.value.trim()
+    if (nm == '') {
+      showToast('请输入用户名')
+      focusKey.value = 'username'
+      return
+    }
+    if (!validPhone(ph)) {
+      showToast('请输入正确的 11 位手机号')
+      focusKey.value = 'phone'
+      return
+    }
+    if (pwd.length < 6) {
+      showToast('密码至少 6 位')
+      focusKey.value = 'password'
+      return
+    }
+    if (cap == '') {
+      showToast('请输入验证码')
+      focusKey.value = 'captcha'
+      return
+    }
+    busy.value = true
+    const params: UTSJSONObject = {
+      username: nm,
+      phone: ph,
+      password: pwd,
+      captcha: cap
+    }
+    apiPost('/admin/auth_api.php?action=register', params, (body) => {
+      busy.value = false
+      const code = jNum(body, 'code')
+      if (code != 0) {
+        showToast(jStr(body, 'msg'))
+        captcha.value = ''
+        loadCaptcha()
+        return
+      }
+      uni.setStorageSync('logged_in', true)
+      uni.setStorageSync('user_name', nm)
+      uni.setStorageSync('user_phone', ph)
+      uni.switchTab({
+        url: '/pages/index/index'
+      })
+    }, (msg) => {
+      busy.value = false
+      showToast(msg)
+    })
+  }
+
+  // 上层：nextFocus — 调 doRegister
+  function nextFocus(key: string) {
+    if (key == 'username') {
+      focusKey.value = 'phone'
+    } else if (key == 'phone') {
+      focusKey.value = 'password'
+    } else if (key == 'password') {
+      focusKey.value = 'captcha'
+    } else {
+      focusKey.value = ''
+      doRegister()
+    }
+  }
+
+  function goLogin() {
+    uni.navigateBack()
+  }
+
+  function openSettings() {
+    uni.navigateTo({
+      url: '/pages/settings/settings'
+    })
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #ffffff;
+    padding: 60rpx 56rpx 40rpx 56rpx;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .head {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding-bottom: 40rpx;
+  }
+
+  .title {
+    font-size: 44rpx;
+    font-weight: 600;
+    color: #222226;
+    letter-spacing: 4rpx;
+  }
+
+  .sub {
+    margin-top: 14rpx;
+    font-size: 25rpx;
+    color: #9a9aa0;
+  }
+
+  .card {
+    background-color: #f7f8fa;
+    border-radius: 20rpx;
+    padding: 6rpx 28rpx;
+  }
+
+  .field {
+    height: 104rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #ececf0;
+  }
+
+  .field-label {
+    width: 120rpx;
+    font-size: 28rpx;
+    color: #222226;
+  }
+
+  .field-input {
+    flex: 1;
+    height: 96rpx;
+    font-size: 28rpx;
+    color: #222226;
+  }
+
+  .field-ph {
+    color: #b9b9bf;
+    font-size: 27rpx;
+  }
+
+  .captcha-box {
+    width: 180rpx;
+    height: 64rpx;
+    border-radius: 10rpx;
+    background-color: #eef2fb;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .captcha-text {
+    font-size: 34rpx;
+    color: #2f6be6;
+    font-weight: 700;
+    letter-spacing: 8rpx;
+  }
+
+  .submit-btn {
+    margin-top: 44rpx;
+    height: 94rpx;
+    border-radius: 16rpx;
+    background-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .submit-btn-text {
+    font-size: 32rpx;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .switch-line {
+    margin-top: 26rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .switch-text {
+    font-size: 25rpx;
+    color: #9a9aa0;
+  }
+
+  .switch-link {
+    font-size: 25rpx;
+    color: #2f6be6;
+  }
+
+  .server-tip {
+    margin-top: auto;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    padding: 20rpx;
+  }
+
+  .server-text {
+    font-size: 23rpx;
+    color: #b0b0b6;
+  }
+
+  .server-change {
+    margin-left: 12rpx;
+    font-size: 23rpx;
+    color: #2f6be6;
+  }
+</style>

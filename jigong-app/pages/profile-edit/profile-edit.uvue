@@ -1,0 +1,298 @@
+<template>
+  <view class="page">
+    <scroll-view class="scroll" :scroll-y="true">
+      <view class="content">
+        <view class="card">
+          <view class="field">
+            <text class="field-label">用户名</text>
+            <input class="field-input" v-model="username" type="text" placeholder="请输入用户名"
+              placeholder-class="input-ph" confirm-type="next" :focus="focusKey == 'username'"
+              @confirm="nextFocus('username')" />
+          </view>
+          <view class="field">
+            <text class="field-label">手机号</text>
+            <input class="field-input" v-model="phone" type="number" placeholder="请输入 11 位手机号"
+              placeholder-class="input-ph" confirm-type="done" :focus="focusKey == 'phone'"
+              @confirm="nextFocus('phone')" />
+          </view>
+        </view>
+        <text class="hint-text">手机号也用于登录，修改后请使用新手机号登录。</text>
+
+        <view class="save-btn" @tap="save">
+          <text class="save-btn-text">{{ saving ? '保存中…' : '保 存' }}</text>
+        </view>
+
+        <view class="card card-gap">
+          <view class="row-center" @tap="openPwd">
+            <text class="row-link">修改密码</text>
+          </view>
+        </view>
+
+        <view class="bottom-space"></view>
+      </view>
+    </scroll-view>
+
+    <view v-if="pwdVisible" class="mask" @tap="closePwd">
+      <view class="dialog" @tap.stop="noop">
+        <text class="dialog-title">修改密码</text>
+        <input class="dialog-input" v-model="oldPwd" :password="true" placeholder="原密码"
+          placeholder-class="input-ph" confirm-type="next" :focus="focusKey == 'old'"
+          @confirm="nextPwd('old')" />
+        <input class="dialog-input" v-model="newPwd" :password="true" placeholder="新密码（至少 6 位）"
+          placeholder-class="input-ph" confirm-type="done" :focus="focusKey == 'new'"
+          @confirm="nextPwd('new')" />
+        <view class="dialog-actions">
+          <view class="dlg-btn" @tap="closePwd">
+            <text class="dlg-btn-text">取消</text>
+          </view>
+          <view class="dlg-btn dlg-btn-primary" @tap="submitPwd">
+            <text class="dlg-btn-text dlg-btn-text-white">确定</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="toastVisible" class="toast">
+      <text class="toast-text">{{ toastText }}</text>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+  import { ref } from 'vue'
+  import { onLoad } from '@dcloudio/uni-app'
+  import { apiPost, jNum, jStr, getStr, checkAuth } from '@/utils/api.uts'
+
+  const username = ref('')
+  const phone = ref('')
+  const focusKey = ref('')
+  const saving = ref(false)
+  const pwdVisible = ref(false)
+  const oldPwd = ref('')
+  const newPwd = ref('')
+  const toastVisible = ref(false)
+  const toastText = ref('')
+
+  function showToast(msg: string) {
+    toastText.value = msg
+    toastVisible.value = true
+    setTimeout(() => {
+      toastVisible.value = false
+    }, 2200)
+  }
+
+  function noop() {
+  }
+
+  onLoad((options) => {
+    username.value = getStr('user_name', '')
+    phone.value = getStr('user_phone', '')
+  })
+
+  // 底层：save — 被 nextFocus 调用
+  function save() {
+    if (saving.value) {
+      return
+    }
+    const name = username.value.trim()
+    const ph = phone.value.trim()
+    if (name == '') {
+      showToast('请输入用户名')
+      focusKey.value = 'username'
+      return
+    }
+    if (ph.length != 11) {
+      showToast('请输入正确的 11 位手机号')
+      focusKey.value = 'phone'
+      return
+    }
+    saving.value = true
+    const params: UTSJSONObject = {
+      username: name,
+      phone: ph
+    }
+    apiPost('/admin/profile_api.php?action=update', params, (body) => {
+      saving.value = false
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      uni.setStorageSync('user_name', name)
+      uni.setStorageSync('user_phone', ph)
+      showToast('已保存')
+      setTimeout(() => {
+        uni.navigateBack()
+      }, 400)
+    }, (msg) => {
+      saving.value = false
+      showToast(msg)
+    })
+  }
+
+  // 上层：nextFocus — 调 save
+  function nextFocus(key: string) {
+    if (key == 'username') {
+      focusKey.value = 'phone'
+    } else {
+      focusKey.value = ''
+      save()
+    }
+  }
+
+  function openPwd() {
+    oldPwd.value = ''
+    newPwd.value = ''
+    focusKey.value = 'old'
+    pwdVisible.value = true
+  }
+
+  function closePwd() {
+    pwdVisible.value = false
+    focusKey.value = ''
+  }
+
+  // 底层：submitPwd — 被 nextPwd 调用
+  function submitPwd() {
+    if (oldPwd.value == '' || newPwd.value == '') {
+      showToast('请填写原密码和新密码')
+      return
+    }
+    if (newPwd.value.length < 6) {
+      showToast('新密码至少 6 位')
+      focusKey.value = 'new'
+      return
+    }
+    const params: UTSJSONObject = {
+      old: oldPwd.value,
+      new: newPwd.value
+    }
+    apiPost('/admin/profile_api.php?action=password', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      pwdVisible.value = false
+      focusKey.value = ''
+      showToast('密码已修改')
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  // 上层：nextPwd — 调 submitPwd
+  function nextPwd(key: string) {
+    if (key == 'old') {
+      focusKey.value = 'new'
+    } else {
+      focusKey.value = ''
+      submitPwd()
+    }
+  }
+</script>
+
+<style>
+  .page {
+    flex: 1;
+    background-color: #f5f5f7;
+  }
+
+  .scroll {
+    flex: 1;
+  }
+
+  .content {
+    padding: 20rpx 24rpx 0 24rpx;
+  }
+
+  .card {
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    overflow: hidden;
+  }
+
+  .card-gap {
+    margin-top: 22rpx;
+  }
+
+  .field {
+    height: 104rpx;
+    padding: 0 28rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .field-label {
+    width: 150rpx;
+    font-size: 28rpx;
+    color: #222226;
+  }
+
+  .field-input {
+    flex: 1;
+    height: 88rpx;
+    font-size: 28rpx;
+    color: #222226;
+  }
+
+  .input-ph {
+    color: #b9b9bf;
+    font-size: 26rpx;
+  }
+
+  .hint-text {
+    padding: 16rpx 10rpx 0 10rpx;
+    font-size: 22rpx;
+    color: #9a9aa0;
+  }
+
+  .save-btn {
+    margin-top: 30rpx;
+    height: 88rpx;
+    border-radius: 16rpx;
+    background-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .save-btn-text {
+    font-size: 30rpx;
+    color: #ffffff;
+    font-weight: 500;
+  }
+
+  .row-center {
+    height: 104rpx;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .row-link {
+    font-size: 29rpx;
+    color: #2f6be6;
+  }
+
+  .dialog-input {
+    margin-top: 24rpx;
+    height: 84rpx;
+    border-radius: 12rpx;
+    background-color: #f7f8fa;
+    padding: 0 22rpx;
+    font-size: 28rpx;
+  }
+
+  .bottom-space {
+    height: 50rpx;
+  }
+</style>
