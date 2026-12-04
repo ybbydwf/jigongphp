@@ -121,3 +121,47 @@ function today()
 {
     return date('Y-m-d');
 }
+
+/**
+ * 解析当前用户对项目的访问权限
+ * 返回 array('owner_uid' => 项目所属账号, 'role' => owner|share|sub)，无权访问返回 null
+ */
+function project_ctx($uid, $projectId)
+{
+    $projectId = (int)$projectId;
+    if ($projectId <= 0) { return null; }
+    $stmt = db()->prepare('SELECT id, user_id FROM projects WHERE id = :pid LIMIT 1');
+    $stmt->execute(array(':pid' => $projectId));
+    $p = $stmt->fetch();
+    if (!$p) { return null; }
+    $ownerUid = (int)$p['user_id'];
+    if ($ownerUid === (int)$uid) {
+        return array('owner_uid' => $ownerUid, 'role' => 'owner');
+    }
+    $stmt = db()->prepare("SELECT role FROM project_access WHERE project_id = :pid AND user_id = :uid AND status = 'active' LIMIT 1");
+    $stmt->execute(array(':pid' => $projectId, ':uid' => $uid));
+    $role = $stmt->fetchColumn();
+    if (!$role) { return null; }
+    return array('owner_uid' => $ownerUid, 'role' => (string)$role);
+}
+
+/** 当前用户可访问的项目（自有 + 共享） */
+function accessible_projects($uid, $status = 1)
+{
+    $pdo = db();
+    $stmt = $pdo->prepare('SELECT id, name, leader, user_id AS owner_uid, sort_order, 1 AS is_owner
+                           FROM projects WHERE user_id = :uid AND status = :st');
+    $stmt->execute(array(':uid' => $uid, ':st' => $status));
+    $rows = $stmt->fetchAll();
+    $seen = array();
+    foreach ($rows as $r) { $seen[(int)$r['id']] = true; }
+    $stmt = $pdo->prepare('SELECT p.id, p.name, p.leader, p.user_id AS owner_uid, p.sort_order, 0 AS is_owner
+                           FROM project_access a JOIN projects p ON p.id = a.project_id
+                           WHERE a.user_id = :uid AND a.status = \'active\' AND p.status = :st
+                           ORDER BY p.sort_order ASC, p.id ASC');
+    $stmt->execute(array(':uid' => $uid, ':st' => $status));
+    foreach ($stmt->fetchAll() as $r) {
+        if (!isset($seen[(int)$r['id']])) { $rows[] = $r; }
+    }
+    return $rows;
+}

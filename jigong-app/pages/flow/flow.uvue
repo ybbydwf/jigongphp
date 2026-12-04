@@ -10,8 +10,18 @@
       </view>
     </view>
 
+    <view class="flow-tabs">
+      <view class="flow-tab" :class="tab == 'flow' ? 'flow-tab-on' : ''" @tap="switchTab('flow')">
+        <text class="flow-tab-text" :class="tab == 'flow' ? 'flow-tab-text-on' : ''">流水</text>
+      </view>
+      <view class="flow-tab" :class="tab == 'pending' ? 'flow-tab-on' : ''" @tap="switchTab('pending')">
+        <text class="flow-tab-text" :class="tab == 'pending' ? 'flow-tab-text-on' : ''">待确认{{ pendingCountText() }}</text>
+      </view>
+    </view>
+
     <scroll-view class="scroll" :scroll-y="true">
       <view class="content">
+        <view v-if="tab == 'flow'">
         <view class="sum-card">
           <text class="sum-label">当前流水合计（元）</text>
           <text class="sum-num">{{ money(sumAmount) }}</text>
@@ -31,6 +41,8 @@
                     <text class="check-text">{{ isChecked(e.recordId, e.memberId) ? '✓' : '' }}</text>
                   </view>
                   <text class="flow-member">{{ e.kind == 'pay' ? (e.memberName == '' ? '成员已删除' : e.memberName) : e.memberName }}</text>
+                  <text class="flow-badge" v-if="e.kind != 'pay' && e.status == 0">待确认</text>
+                  <text class="flow-badge flow-badge-red" v-if="e.kind != 'pay' && e.status == 2">已驳回</text>
                   <text class="flow-type" v-if="e.kind == 'pay'">付款</text>
                   <text class="flow-type" v-else>{{ typeText(e.workType) }}</text>
                 </view>
@@ -41,6 +53,10 @@
                 <text class="flow-amount" :class="e.kind == 'pay' ? 'flow-amount-pay' : ''">
                   {{ e.kind == 'pay' ? '-' + money(e.amount) : money(e.amount) }}
                 </text>
+                <view class="resubmit-btn" v-if="e.kind != 'pay' && e.status == 2 && e.isMine"
+                  @tap.stop="resubmit(e.recordId)">
+                  <text class="resubmit-text">重新提交</text>
+                </view>
               </view>
             </view>
           </view>
@@ -49,6 +65,31 @@
         <view class="card" v-if="groups.length == 0">
           <view class="empty-box">
             <text class="empty-text">还没有记工记录，去「记一笔」吧</text>
+          </view>
+        </view>
+        </view>
+
+        <view v-else>
+          <view class="pending-card" v-for="(p, pi) in pending" :key="pi">
+            <view class="pending-head">
+              <text class="pending-title">{{ p.projectName }}</text>
+              <text class="pending-total">{{ money(p.total) }}</text>
+            </view>
+            <text class="pending-sub">{{ p.workDate }} · {{ typeText(p.workType) }} · 记录人：{{ p.operatorName }}</text>
+            <text class="pending-items">{{ p.itemsText }}</text>
+            <view class="pending-actions">
+              <view class="pending-btn" @tap="askReject(p.id)">
+                <text class="pending-btn-text">驳回</text>
+              </view>
+              <view class="pending-btn pending-ok" @tap="confirmRecord(p.id)">
+                <text class="pending-btn-text pending-ok-text">确认</text>
+              </view>
+            </view>
+          </view>
+          <view class="card" v-if="pending.length == 0">
+            <view class="empty-box">
+              <text class="empty-text">暂无待确认记录</text>
+            </view>
           </view>
         </view>
 
@@ -109,6 +150,22 @@
       </view>
     </view>
 
+    <view v-if="rejectVisible" class="mask" @tap="closeReject">
+      <view class="sheet" @tap.stop="noop">
+        <view class="sheet-head">
+          <text class="sheet-cancel" @tap="closeReject">取消</text>
+          <text class="sheet-title">驳回记录</text>
+          <text class="sheet-placeholder"></text>
+        </view>
+        <view class="reject-body">
+          <text class="reject-text">确定驳回这条记工记录吗？驳回后记录人可重新提交。</text>
+          <view class="reject-btn" @tap="doReject">
+            <text class="reject-btn-text">确认驳回</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
     <view v-if="toastVisible" class="toast">
       <text class="toast-text">{{ toastText }}</text>
     </view>
@@ -131,6 +188,8 @@
     workQty: number = 0
     overtime: number = 0
     amount: number = 0
+    status: number = 1
+    isMine: boolean = false
   }
 
   class PayItem {
@@ -162,6 +221,18 @@
     payMethod: string = ''
     remark: string = ''
     createdAt: string = ''
+    status: number = 1
+    isMine: boolean = false
+  }
+
+  class PendingItem {
+    id: number = 0
+    projectName: string = ''
+    workDate: string = ''
+    workType: string = ''
+    operatorName: string = ''
+    total: number = 0
+    itemsText: string = ''
   }
 
   class DayGroup {
@@ -178,6 +249,10 @@
 
   const flows = ref<FlowItem[]>([])
   const pays = ref<PayItem[]>([])
+  const pending = ref<PendingItem[]>([])
+  const tab = ref('flow')
+  const rejectVisible = ref(false)
+  const rejectId = ref(0)
   const checkedRows = ref<CheckedRow[]>([])
   const keyword = ref('')
   const batchMode = ref(false)
@@ -230,6 +305,8 @@
       e.workQty = f.workQty
       e.overtime = f.overtime
       e.amount = f.amount
+      e.status = f.status
+      e.isMine = f.isMine
       gs[gi].entries.push(e)
       gs[gi].dayTotal += f.amount
     }
@@ -378,6 +455,8 @@
         f.workQty = jNum(o, 'work_qty')
         f.overtime = jNum(o, 'overtime')
         f.amount = jNum(o, 'amount')
+        f.status = jNum(o, 'status')
+        f.isMine = jNum(o, 'is_mine') == 1
         list.push(f)
       }
       flows.value = list
@@ -411,9 +490,123 @@
     })
   }
 
+  function loadPending() {
+    apiGet('/admin/record_api.php?action=pending', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        pending.value = []
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: PendingItem[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const p = new PendingItem()
+        p.id = jNum(o, 'id')
+        p.projectName = jStr(o, 'project_name')
+        p.workDate = jStr(o, 'work_date')
+        p.workType = jStr(o, 'work_type')
+        p.operatorName = jStr(o, 'operator_name')
+        p.total = jNum(o, 'total')
+        const items = jArr(o, 'items')
+        let txt = ''
+        for (let k = 0; k < items.length; k++) {
+          const it = items[k]
+          if (k > 0) {
+            txt += '\n'
+          }
+          txt += jStr(it, 'member_name') + ' · ' + numText(jNum(it, 'work_qty')) + '个工'
+        }
+        p.itemsText = txt
+        list.push(p)
+      }
+      pending.value = list
+    }, (msg) => {
+    })
+  }
+
+  function pendingCountText(): string {
+    if (pending.value.length == 0) {
+      return ''
+    }
+    return '（' + pending.value.length.toString() + '）'
+  }
+
+  function switchTab(t: string) {
+    tab.value = t
+    if (t == 'pending') {
+      loadPending()
+    }
+  }
+
+  function confirmRecord(id: number) {
+    const params: UTSJSONObject = { id: id }
+    apiPost('/admin/record_api.php?action=confirm', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      showToast('已确认')
+      loadAll()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function askReject(id: number) {
+    rejectId.value = id
+    rejectVisible.value = true
+  }
+
+  function closeReject() {
+    rejectVisible.value = false
+  }
+
+  function doReject() {
+    const id = rejectId.value
+    rejectVisible.value = false
+    const params: UTSJSONObject = { id: id }
+    apiPost('/admin/record_api.php?action=reject', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      showToast('已驳回')
+      loadAll()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function resubmit(id: number) {
+    const params: UTSJSONObject = { id: id }
+    apiPost('/admin/record_api.php?action=resubmit', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      showToast('已重新提交，等待确认')
+      loadAll()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
   function loadAll() {
     loadList()
     loadPays()
+    loadPending()
   }
 
   onShow(() => {
@@ -586,6 +779,166 @@
 
   .content {
     padding: 20rpx 24rpx 0 24rpx;
+  }
+
+  .flow-tabs {
+    display: flex;
+    flex-direction: row;
+    padding: 0 28rpx;
+    background-color: #ffffff;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .flow-tab {
+    padding: 22rpx 0 18rpx 0;
+    margin-right: 44rpx;
+    border-bottom-width: 4rpx;
+    border-bottom-style: solid;
+    border-bottom-color: transparent;
+  }
+
+  .flow-tab-on {
+    border-bottom-color: #2f6be6;
+  }
+
+  .flow-tab-text {
+    font-size: 29rpx;
+    color: #8a8a90;
+  }
+
+  .flow-tab-text-on {
+    color: #2f6be6;
+    font-weight: 600;
+  }
+
+  .flow-badge {
+    margin-left: 8rpx;
+    padding: 2rpx 8rpx;
+    border-radius: 6rpx;
+    font-size: 20rpx;
+    color: #d98216;
+    background-color: #fff4e5;
+  }
+
+  .flow-badge-red {
+    color: #e04747;
+    background-color: #fdecec;
+  }
+
+  .resubmit-btn {
+    margin-top: 8rpx;
+    padding: 6rpx 14rpx;
+    border-width: 1rpx;
+    border-style: solid;
+    border-color: #2f6be6;
+    border-radius: 8rpx;
+    align-self: flex-end;
+  }
+
+  .resubmit-text {
+    font-size: 22rpx;
+    color: #2f6be6;
+  }
+
+  .pending-card {
+    margin-bottom: 20rpx;
+    padding: 26rpx 28rpx;
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .pending-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .pending-title {
+    font-size: 30rpx;
+    color: #222226;
+    font-weight: 600;
+  }
+
+  .pending-total {
+    font-size: 30rpx;
+    color: #222226;
+    font-weight: 600;
+  }
+
+  .pending-sub {
+    margin-top: 10rpx;
+    font-size: 23rpx;
+    color: #9a9aa0;
+  }
+
+  .pending-items {
+    margin-top: 12rpx;
+    font-size: 26rpx;
+    color: #4a4a52;
+    line-height: 1.7;
+  }
+
+  .pending-actions {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+    margin-top: 20rpx;
+  }
+
+  .pending-btn {
+    margin-left: 16rpx;
+    padding: 12rpx 30rpx;
+    border-radius: 10rpx;
+    border-width: 1rpx;
+    border-style: solid;
+    border-color: #dcdce2;
+  }
+
+  .pending-btn-text {
+    font-size: 26rpx;
+    color: #55565c;
+  }
+
+  .pending-ok {
+    border-color: #2f6be6;
+    background-color: #2f6be6;
+  }
+
+  .pending-ok-text {
+    color: #ffffff;
+  }
+
+  .reject-body {
+    padding: 10rpx 40rpx 40rpx 40rpx;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .reject-text {
+    font-size: 28rpx;
+    color: #55565c;
+    line-height: 1.7;
+    text-align: center;
+  }
+
+  .reject-btn {
+    margin-top: 30rpx;
+    height: 88rpx;
+    border-radius: 14rpx;
+    background-color: #fdecec;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .reject-btn-text {
+    font-size: 30rpx;
+    color: #e04747;
   }
 
   .sum-card {

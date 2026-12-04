@@ -28,16 +28,25 @@ function member_photo_field($key)
 }
 
 if ($action === 'list') {
-    $stmt = $pdo->prepare('SELECT m.id, m.name, m.phone, m.job_type, m.avatar, m.is_default, COALESCE(j.daily_wage, 0) AS wage
+    $projectId = isset($_GET['project_id']) ? (int)$_GET['project_id'] : 0;
+    $dataUid = $uid;
+    if ($projectId > 0) {
+        $ctx = project_ctx($uid, $projectId);
+        if (!$ctx) { json_out(1, '无权访问该项目'); }
+        $dataUid = $ctx['owner_uid'];
+    }
+    $stmt = $pdo->prepare('SELECT m.id, m.name, m.phone, m.job_type, m.avatar, m.is_default,
+                           COALESCE(j.daily_wage, 0) AS wage, COALESCE(j.hours_per_unit, 0) AS hours
                            FROM members m
                            LEFT JOIN job_types j ON j.user_id = m.user_id AND j.name = m.job_type
                            WHERE m.user_id = :uid AND m.status = 1
                            ORDER BY m.is_default DESC, m.id ASC');
-    $stmt->execute(array(':uid' => $uid));
+    $stmt->execute(array(':uid' => $dataUid));
     json_out(0, 'ok', array_map(function ($m) {
         return array(
             'id' => (int)$m['id'], 'name' => $m['name'], 'phone' => $m['phone'],
             'jobType' => (string)$m['job_type'], 'wage' => (float)$m['wage'],
+            'hours' => (float)$m['hours'],
             'avatar' => $m['avatar'], 'isDefault' => (int)$m['is_default'] === 1,
         );
     }, $stmt->fetchAll()));
@@ -178,6 +187,95 @@ if ($action === 'upload_avatar') {
         delete_upload_file($row['avatar']);
     }
     json_out(0, 'ok', array('avatar' => $path));
+}
+
+/* 生成项目专属填写链接（同一项目复用同一链接） */
+if ($action === 'invite_create') {
+    $projectId = isset($input['project_id']) ? (int)$input['project_id'] : 0;
+    $stmt = $pdo->prepare('SELECT id, name FROM projects WHERE id = :id AND user_id = :uid LIMIT 1');
+    $stmt->execute(array(':id' => $projectId, ':uid' => $uid));
+    $project = $stmt->fetch();
+    if (!$project) { json_out(1, '请选择自己的项目'); }
+
+    $stmt = $pdo->prepare("SELECT code FROM member_invites WHERE user_id = :uid AND project_id = :pid AND status = 'active' LIMIT 1");
+    $stmt->execute(array(':uid' => $uid, ':pid' => $projectId));
+    $code = $stmt->fetchColumn();
+    if (!$code) {
+        $code = '';
+        for ($i = 0; $i < 5; $i++) {
+            $try = strtoupper(substr(md5(uniqid('minvite', true)), 0, 10));
+            $stmt = $pdo->prepare('SELECT id FROM member_invites WHERE code = :c LIMIT 1');
+            $stmt->execute(array(':c' => $try));
+            if (!$stmt->fetch()) { $code = $try; break; }
+        }
+        if ($code === '') { json_out(1, '生成失败，请重试'); }
+        $stmt = $pdo->prepare('INSERT INTO member_invites (user_id, project_id, code) VALUES (:uid, :pid, :c)');
+        $stmt->execute(array(':uid' => $uid, ':pid' => $projectId, ':c' => $code));
+    }
+    json_out(0, 'ok', array(
+        'code' => $code,
+        'project_name' => $project['name'],
+        'url' => 'member_join.php?code=' . $code,
+    ));
+}
+
+/* 报名待确认列表 */
+if ($action === 'applications') {
+    $status = isset($_GET['status']) ? (int)$_GET['status'] : 0;
+    $stmt = $pdo->prepare('SELECT a.*, p.name AS project_name
+                           FROM member_applications a
+                           LEFT JOIN projects p ON p.id = a.project_id
+                           WHERE a.user_id = :uid AND a.status = :st
+                           ORDER BY a.id DESC LIMIT 100');
+    $stmt->execute(array(':uid' => $uid, ':st' => $status));
+    json_out(0, 'ok', array_map(function ($r) {
+        return array(
+            'id' => (int)$r['id'], 'name' => $r['name'], 'phone' => $r['phone'],
+            'job_type' => $r['job_type'], 'project_name' => (string)$r['project_name'],
+            'id_card' => $r['id_card'], 'bank_card' => $r['bank_card'],
+            'bank_name' => $r['bank_name'], 'bank_code' => $r['bank_code'],
+            'bank_card_photo' => (string)$r['bank_card_photo'],
+            'id_card_front' => (string)$r['id_card_front'],
+            'id_card_back' => (string)$r['id_card_back'],
+            'created_at' => $r['created_at'],
+        );
+    }, $stmt->fetchAll()));
+}
+
+/* 确认报名：写入正式成员 */
+if ($action === 'approve') {
+    $stmt = $pdo->prepare('SELECT * FROM member_applications WHERE id = :id AND user_id = :uid AND status = 0 LIMIT 1');
+    $stmt->execute(array(':id' => $id, ':uid' => $uid));
+    $app = $stmt->fetch();
+    if (!$app) { json_out(1, '报名记录不存在或已处理'); }
+
+    $memberId = 0;
+    if ($app['phone'] !== '') {
+        $stmt = $pdo->prepare('SELECT id FROM members WHERE user_id = :uid AND phone = :p AND status = 1 LIMIT 1');
+        $stmt->execute(array(':uid' => $uid, ':p' => $app['phone']));
+        $memberId = (int)$stmt->fetchColumn();
+    }
+    if ($memberId <= 0) {
+        $stmt = $pdo->prepare('INSERT INTO members (user_id, name, phone, job_type, id_card, bank_card, bank_name, bank_code, bank_card_photo, id_card_front, id_card_back, is_default, status)
+                               VALUES (:uid, :n, :p, :j, :idc, :bc, :bn, :bcode, :bphoto, :front, :back, 0, 1)');
+        $stmt->execute(array(
+            ':uid' => $uid, ':n' => $app['name'], ':p' => $app['phone'], ':j' => $app['job_type'],
+            ':idc' => $app['id_card'], ':bc' => $app['bank_card'], ':bn' => $app['bank_name'], ':bcode' => $app['bank_code'],
+            ':bphoto' => $app['bank_card_photo'], ':front' => $app['id_card_front'], ':back' => $app['id_card_back'],
+        ));
+        $memberId = (int)$pdo->lastInsertId();
+    }
+    $stmt = $pdo->prepare('UPDATE member_applications SET status = 1, member_id = :mid, confirmed_at = NOW() WHERE id = :id');
+    $stmt->execute(array(':mid' => $memberId, ':id' => $id));
+    json_out(0, '已确认为正式成员');
+}
+
+/* 驳回报名 */
+if ($action === 'reject') {
+    $stmt = $pdo->prepare('UPDATE member_applications SET status = 2, confirmed_at = NOW() WHERE id = :id AND user_id = :uid AND status = 0');
+    $stmt->execute(array(':id' => $id, ':uid' => $uid));
+    if ($stmt->rowCount() <= 0) { json_out(1, '报名记录不存在或已处理'); }
+    json_out(0, '已驳回');
 }
 
 json_out(1, '未知操作');

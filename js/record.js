@@ -59,6 +59,7 @@
     qtyCache = {};
     renderProject();
     closeSheet('sheetProject');
+    loadProjectMembers(state.projectId);
   });
 
   $('btnCreateProject').addEventListener('click', function () {
@@ -78,6 +79,7 @@
       qtyCache = {};
       renderProject();
       closeSheet('sheetProjectForm');
+      loadProjectMembers(state.projectId);
       toast('项目已创建');
     });
   });
@@ -199,6 +201,25 @@
   });
 
   /* ---------- 成员 ---------- */
+  // 切换项目后重新加载该项目的成员（共享项目显示项目所有者的成员）
+  function loadProjectMembers(pid) {
+    if (!pid) { return; }
+    apiGet('admin/member_api.php?action=list&project_id=' + pid).then(function (res) {
+      if (res.code !== 0 || pid !== state.projectId) { return; }
+      DATA.members = (res.data || []).map(function (m) {
+        return {
+          id: m.id, name: m.name, avatar: m.avatar, jobType: m.jobType,
+          wage: m.wage, hours: m.hours, isDefault: m.isDefault
+        };
+      });
+      state.selected = {};
+      DATA.members.forEach(function (m) { state.selected[m.id] = true; });
+      renderMembers();
+      syncCheckAll();
+      updateTotal();
+    });
+  }
+
   function renderMembers() {
     var box = $('memberGrid');
     if (!DATA.members.length) {

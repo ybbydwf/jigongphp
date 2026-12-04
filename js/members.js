@@ -5,8 +5,17 @@
   var members = [];
   var keyword = '';
   var selected = {};
+  var tab = 'list';
+  var applications = [];
 
   function render() {
+    if (tab === 'pending') {
+      $('memberList').innerHTML = '';
+      $('memberEmpty').style.display = 'none';
+      renderApply();
+      return;
+    }
+    $('applyList').innerHTML = '';
     var list = members.filter(function (m) {
       if (!keyword) { return true; }
       var k = keyword.toLowerCase();
@@ -42,8 +51,118 @@
     }).join('');
   }
 
-  apiGet('admin/member_api.php?action=list').then(function (res) {
-    if (res.code === 0) { members = res.data || []; render(); }
+  function renderApply() {
+    if (!applications.length) {
+      $('applyList').innerHTML = '<div class="empty">暂无待确认报名</div>';
+      return;
+    }
+    $('applyList').innerHTML = applications.map(function (a) {
+      var photoHtml = '';
+      ['bank_card_photo', 'id_card_front', 'id_card_back'].forEach(function (k) {
+        if (a[k]) { photoHtml += '<img class="apply-photo" src="' + escapeHtml(a[k]) + '" alt="">'; }
+      });
+      return '<div class="pending-card">' +
+        '<div class="pending-head"><span>' + escapeHtml(a.name) + '</span><span>' + escapeHtml(a.job_type || '未选工种') + '</span></div>' +
+        '<div class="pending-sub">来源项目：' + escapeHtml(a.project_name || '') + ' · ' + escapeHtml(a.created_at || '') + '</div>' +
+        '<div class="pending-items">手机号：' + escapeHtml(a.phone || '未填') +
+          (a.id_card ? '<br>身份证：' + escapeHtml(a.id_card) : '') +
+          (a.bank_card ? '<br>银行卡：' + escapeHtml(a.bank_card) : '') + '</div>' +
+          (photoHtml ? '<div class="apply-photos">' + photoHtml + '</div>' : '') +
+        '<div class="pending-actions">' +
+          '<button type="button" data-reject="' + a.id + '">驳回</button>' +
+          '<button type="button" class="solid" data-approve="' + a.id + '">确认为成员</button>' +
+        '</div></div>';
+    }).join('');
+  }
+
+  function loadApply() {
+    apiGet('admin/member_api.php?action=applications&status=0').then(function (res) {
+      applications = (res.code === 0 && res.data) || [];
+      $('applyNum').textContent = applications.length ? String(applications.length) : '';
+      if (tab === 'pending') { renderApply(); }
+    });
+  }
+
+  function loadMembers() {
+    apiGet('admin/member_api.php?action=list').then(function (res) {
+      if (res.code === 0) { members = res.data || []; render(); }
+    });
+  }
+
+  loadMembers();
+  loadApply();
+
+  $('memberTabs').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-tab]');
+    if (!b) { return; }
+    tab = b.getAttribute('data-tab');
+    Array.prototype.forEach.call($('memberTabs').children, function (c) { c.classList.remove('active'); });
+    b.classList.add('active');
+    render();
+  });
+
+  $('applyList').addEventListener('click', function (e) {
+    var okBtn = e.target.closest('[data-approve]');
+    if (okBtn) {
+      apiPost('admin/member_api.php?action=approve', { id: Number(okBtn.getAttribute('data-approve')) }).then(function (res) {
+        if (res.code !== 0) { toast(res.msg || '操作失败'); return; }
+        toast('已确认为正式成员');
+        loadApply();
+        loadMembers();
+      });
+      return;
+    }
+    var rjBtn = e.target.closest('[data-reject]');
+    if (rjBtn) {
+      confirmDialog('确定驳回这条报名吗？对方可修改后重新提交。', { danger: true, okText: '驳回' }).then(function (ok) {
+        if (!ok) { return; }
+        apiPost('admin/member_api.php?action=reject', { id: Number(rjBtn.getAttribute('data-reject')) }).then(function (res) {
+          if (res.code !== 0) { toast(res.msg || '操作失败'); return; }
+          toast('已驳回');
+          loadApply();
+        });
+      });
+    }
+  });
+
+  /* ---------- 生成填写链接 ---------- */
+  $('btnInvite').addEventListener('click', function () {
+    $('inviteUrl').value = '';
+    $('btnCopyUrl').style.display = 'none';
+    apiGet('admin/project_api.php?action=list&status=1').then(function (res) {
+      var list = ((res.code === 0 && res.data) || []).filter(function (p) { return Number(p.owner) !== 0; });
+      $('inviteProject').innerHTML = list.map(function (p) {
+        return '<option value="' + p.id + '">' + escapeHtml(p.name) + '</option>';
+      }).join('') || '<option value="">暂无项目</option>';
+      openSheet('sheetInvite');
+    });
+  });
+
+  $('btnGenUrl').addEventListener('click', function () {
+    var pid = Number($('inviteProject').value);
+    if (!pid) { toast('请先在「项目管理」创建项目'); return; }
+    apiPost('admin/member_api.php?action=invite_create', { project_id: pid }).then(function (res) {
+      if (res.code !== 0) { toast(res.msg || '生成失败'); return; }
+      var url = res.data.url;
+      try { url = new URL(url, location.href).href; } catch (e) {}
+      $('inviteUrl').value = url;
+      $('btnCopyUrl').style.display = '';
+      toast('链接已生成，复制发给工友');
+    });
+  });
+
+  $('btnCopyUrl').addEventListener('click', function () {
+    var url = $('inviteUrl').value;
+    if (!url) { return; }
+    function done() { toast('已复制'); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(done, function () { fallback(); });
+    } else { fallback(); }
+    function fallback() {
+      $('inviteUrl').focus();
+      $('inviteUrl').select();
+      try { document.execCommand('copy'); done(); } catch (e) { toast('请长按链接手动复制'); }
+    }
   });
 
   $('searchInput').addEventListener('input', function () {

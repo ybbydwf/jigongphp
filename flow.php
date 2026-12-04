@@ -9,7 +9,13 @@ page_head(array('title' => '流水', 'back' => 'index.php', 'page' => 'flow', 'n
   <input type="text" id="searchInput" class="js-field" placeholder="搜索成员 / 项目">
 </div>
 
+<div class="seg-tabs" id="flowTabs">
+  <button class="seg-tab active" type="button" data-tab="flow">流水</button>
+  <button class="seg-tab" type="button" data-tab="pending">待确认<em class="tab-num" id="pendingNum"></em></button>
+</div>
+
 <div id="flowList"></div>
+<div id="pendingList"></div>
 <div class="empty" id="flowEmpty" style="display:none">还没有记工记录，去「记一笔」吧</div>
 
 <div class="actionbar" id="batchBar" style="display:none">
@@ -29,4 +35,4 @@ page_head(array('title' => '流水', 'back' => 'index.php', 'page' => 'flow', 'n
   </div>
 </div>
 <?php
-page_end(array('js' => array('flow.js?v=4')));
+page_end(array('js' => array('flow.js?v=5')));

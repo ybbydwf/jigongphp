@@ -25,28 +25,53 @@ function own_project($uid, $id)
 
 if ($action === 'list') {
     $status = isset($_GET['status']) ? (int)$_GET['status'] : 1;
-    $stmt = $pdo->prepare('SELECT p.*,
-        (SELECT COALESCE(SUM(r.total_amount),0) FROM work_records r WHERE r.project_id = p.id AND r.user_id = :uid) AS earn,
-        (SELECT COALESCE(SUM(amount),0) FROM payments WHERE project_id = p.id AND user_id = :uid2) AS paid
+    $stmt = $pdo->prepare('SELECT p.*, 1 AS is_owner,
+        (SELECT COALESCE(SUM(r.total_amount),0) FROM work_records r WHERE r.project_id = p.id AND r.user_id = p.user_id AND r.status = 1) AS earn,
+        (SELECT COALESCE(SUM(amount),0) FROM payments WHERE project_id = p.id AND user_id = p.user_id) AS paid
         FROM projects p WHERE p.user_id = :uid3 AND p.status = :st ORDER BY p.sort_order ASC, p.id ASC');
-    $stmt->execute(array(':uid' => $uid, ':uid2' => $uid, ':uid3' => $uid, ':st' => $status));
+    $stmt->execute(array(':uid3' => $uid, ':st' => $status));
     $rows = $stmt->fetchAll();
+
+    $stmt = $pdo->prepare('SELECT p.*, 0 AS is_owner, a.role AS share_role, u.username AS owner_name,
+        (SELECT COALESCE(SUM(r.total_amount),0) FROM work_records r WHERE r.project_id = p.id AND r.user_id = p.user_id AND r.status = 1) AS earn,
+        (SELECT COALESCE(SUM(amount),0) FROM payments WHERE project_id = p.id AND user_id = p.user_id) AS paid
+        FROM project_access a
+        JOIN projects p ON p.id = a.project_id
+        LEFT JOIN users u ON u.id = a.owner_uid
+        WHERE a.user_id = :uid4 AND a.status = \'active\' AND p.status = :st2
+        ORDER BY p.sort_order ASC, p.id ASC');
+    $stmt->execute(array(':uid4' => $uid, ':st2' => $status));
+    $sharedRows = $stmt->fetchAll();
+    $ids = array();
+    foreach ($rows as $r) { $ids[(int)$r['id']] = true; }
+    foreach ($sharedRows as $r) {
+        if (!isset($ids[(int)$r['id']])) { $rows[] = $r; }
+    }
+
     json_out(0, 'ok', array_map(function ($r) {
+        $isOwner = (int)$r['is_owner'] === 1;
         return array(
             'id' => (int)$r['id'], 'name' => $r['name'], 'leader' => $r['leader'],
             'unpaid' => (float)$r['earn'] - (float)$r['paid'],
+            'owner' => $isOwner ? 1 : 0,
+            'role' => $isOwner ? 'owner' : $r['share_role'],
+            'ownerName' => $isOwner ? '' : (string)$r['owner_name'],
         );
     }, $rows));
 }
 
 if ($action === 'get') {
-    $p = own_project($uid, $id);
-    if (!$p) { json_out(1, '项目不存在'); }
-    $stmt = $pdo->prepare('SELECT COALESCE(SUM(total_amount), 0) FROM work_records WHERE project_id = :pid AND user_id = :uid');
-    $stmt->execute(array(':pid' => $id, ':uid' => $uid));
+    $ctx = project_ctx($uid, $id);
+    if (!$ctx) { json_out(1, '项目不存在'); }
+    $ownerUid = $ctx['owner_uid'];
+    $stmt = $pdo->prepare('SELECT * FROM projects WHERE id = :id LIMIT 1');
+    $stmt->execute(array(':id' => $id));
+    $p = $stmt->fetch();
+    $stmt = $pdo->prepare('SELECT COALESCE(SUM(total_amount), 0) FROM work_records WHERE project_id = :pid AND user_id = :uid AND status = 1');
+    $stmt->execute(array(':pid' => $id, ':uid' => $ownerUid));
     $earn = (float)$stmt->fetchColumn();
     $stmt = $pdo->prepare('SELECT COALESCE(SUM(amount), 0) FROM payments WHERE project_id = :pid AND user_id = :uid');
-    $stmt->execute(array(':pid' => $id, ':uid' => $uid));
+    $stmt->execute(array(':pid' => $id, ':uid' => $ownerUid));
     $paid = (float)$stmt->fetchColumn();
     json_out(0, 'ok', array(
         'id' => (int)$p['id'],
@@ -55,6 +80,7 @@ if ($action === 'get') {
         'remind' => (int)$p['remind'],
         'hidden' => (int)$p['hidden'],
         'status' => (int)$p['status'],
+        'role' => $ctx['role'],
         'earn' => $earn,
         'paid' => $paid,
         'unpaid' => $earn - $paid,

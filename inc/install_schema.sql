@@ -1,4 +1,6 @@
 -- 记工 H5 建表脚本（安装程序自动执行）
+-- 与 jigong123 当前数据库结构一致：13 张表，含共享、记工待确认、成员报名
+
 CREATE TABLE IF NOT EXISTS `users` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `username` varchar(20) NOT NULL COMMENT '用户名',
@@ -78,6 +80,9 @@ CREATE TABLE IF NOT EXISTS `work_records` (
   `other_fee` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '其他费用合计',
   `remark` varchar(500) NOT NULL DEFAULT '' COMMENT '备注',
   `images` text COMMENT '备注图片(JSON)',
+  `status` tinyint(4) NOT NULL DEFAULT '1' COMMENT '0待确认 1已确认 2已驳回',
+  `operator_uid` int(10) unsigned NOT NULL DEFAULT '0' COMMENT '记录人账号',
+  `confirmed_at` datetime DEFAULT NULL COMMENT '确认时间',
   `total_amount` decimal(10,2) NOT NULL DEFAULT '0.00' COMMENT '合计金额',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -117,11 +122,13 @@ CREATE TABLE IF NOT EXISTS `payments` (
   `amount` decimal(10,2) NOT NULL DEFAULT '0.00',
   `pay_date` date NOT NULL,
   `remark` varchar(255) NOT NULL DEFAULT '',
+  `item_name` varchar(30) NOT NULL DEFAULT '工资',
+  `pay_method` varchar(20) NOT NULL DEFAULT '银行转账',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_user` (`user_id`),
   KEY `idx_member` (`member_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='付款记录';
 
 CREATE TABLE IF NOT EXISTS `messages` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
@@ -132,7 +139,7 @@ CREATE TABLE IF NOT EXISTS `messages` (
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_user` (`user_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='消息通知';
 
 CREATE TABLE IF NOT EXISTS `shares` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
@@ -140,10 +147,60 @@ CREATE TABLE IF NOT EXISTS `shares` (
   `project_id` int(10) unsigned NOT NULL DEFAULT '0',
   `type` varchar(20) NOT NULL DEFAULT 'invite',
   `code` varchar(20) NOT NULL DEFAULT '',
+  `joiner_uid` int(10) unsigned NOT NULL DEFAULT '0',
+  `joined_at` datetime DEFAULT NULL,
   `target_phone` varchar(20) NOT NULL DEFAULT '',
   `status` varchar(20) NOT NULL DEFAULT 'pending',
   `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_user` (`user_id`),
   KEY `idx_code` (`code`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='共享与代班';
+
+CREATE TABLE IF NOT EXISTS `project_access` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `project_id` int(10) unsigned NOT NULL DEFAULT '0',
+  `owner_uid` int(10) unsigned NOT NULL DEFAULT '0',
+  `user_id` int(10) unsigned NOT NULL DEFAULT '0',
+  `role` varchar(20) NOT NULL DEFAULT 'share',
+  `status` varchar(20) NOT NULL DEFAULT 'active',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_user_project` (`user_id`,`project_id`),
+  KEY `idx_project` (`project_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='项目共享权限';
+
+CREATE TABLE IF NOT EXISTS `member_invites` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` int(10) unsigned NOT NULL DEFAULT '0',
+  `project_id` int(10) unsigned NOT NULL DEFAULT '0',
+  `code` varchar(20) NOT NULL DEFAULT '',
+  `status` varchar(10) NOT NULL DEFAULT 'active',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_code` (`code`),
+  UNIQUE KEY `uk_user_project` (`user_id`,`project_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='成员报名链接';
+
+CREATE TABLE IF NOT EXISTS `member_applications` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `invite_id` int(10) unsigned NOT NULL DEFAULT '0',
+  `user_id` int(10) unsigned NOT NULL DEFAULT '0',
+  `project_id` int(10) unsigned NOT NULL DEFAULT '0',
+  `name` varchar(20) NOT NULL DEFAULT '',
+  `phone` varchar(11) NOT NULL DEFAULT '',
+  `job_type` varchar(20) NOT NULL DEFAULT '',
+  `id_card` varchar(18) NOT NULL DEFAULT '',
+  `bank_card` varchar(30) NOT NULL DEFAULT '',
+  `bank_name` varchar(100) NOT NULL DEFAULT '',
+  `bank_code` varchar(30) NOT NULL DEFAULT '',
+  `bank_card_photo` varchar(255) NOT NULL DEFAULT '',
+  `id_card_front` varchar(255) NOT NULL DEFAULT '',
+  `id_card_back` varchar(255) NOT NULL DEFAULT '',
+  `status` tinyint(4) NOT NULL DEFAULT '0' COMMENT '0待确认 1已通过 2已驳回',
+  `member_id` int(10) unsigned NOT NULL DEFAULT '0',
+  `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `confirmed_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_user_status` (`user_id`,`status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='成员报名待确认';

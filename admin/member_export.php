@@ -47,10 +47,10 @@ $stmt = $pdo->prepare('SELECT m.name, m.phone, m.job_type, m.id_card, m.bank_car
                               m.bank_card_photo, m.id_card_front, m.id_card_back,
                               COALESCE((SELECT SUM(i.amount) FROM work_record_items i
                                         JOIN work_records r ON r.id = i.record_id
-                                        WHERE i.member_id = m.id AND r.user_id = :u1), 0)
+                                        WHERE i.member_id = m.id AND r.user_id = :u1 AND r.status = 1), 0)
                               + COALESCE((SELECT SUM(e.amount) FROM record_expenses e
                                         JOIN work_records r2 ON r2.id = e.record_id
-                                        WHERE r2.user_id = :u4
+                                        WHERE r2.user_id = :u4 AND r2.status = 1
                                           AND EXISTS (SELECT 1 FROM work_record_items i2 WHERE i2.record_id = r2.id AND i2.member_id = m.id)), 0) AS earn,
                               COALESCE((SELECT SUM(pay.amount) FROM payments pay
                                         WHERE pay.member_id = m.id AND pay.user_id = :u2), 0) AS paid

@@ -44,7 +44,7 @@ page_head(array('title' => '我的', 'page' => 'mine', 'nav' => true, 'navActive
   <button class="row" type="button" id="btnCloseAccount" style="justify-content:center;color:#e8474b">注销</button>
 </div>
 
-<div class="mine-version">当前版本：V2.1.3</div>
+<div class="mine-version">当前版本：V1.0.1.1</div>
 
 <div class="mask" id="sheetDoc">
   <div class="sheet">

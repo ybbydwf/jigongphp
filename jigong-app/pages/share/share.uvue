@@ -20,17 +20,18 @@
         <view v-if="tab == 'invite'">
           <view class="card card-pad">
             <text class="intro">把项目共享给工友，对方输入邀请码即可加入，一起记工对账。</text>
-            <view class="main-btn" @tap="openInvite">
+            <view class="main-btn" @tap="openInvite('invite')">
               <text class="main-btn-text">生成邀请码</text>
             </view>
           </view>
           <view class="card" v-if="rows.length > 0">
             <view class="share-row" v-for="(r, i) in rows" :key="r.id">
               <view class="share-left">
-                <text class="share-name">{{ r.projectName == '' ? '全部项目' : r.projectName }}</text>
+                <text class="share-name">{{ r.projectName }}</text>
                 <text class="share-sub">邀请码：{{ r.code }}</text>
+                <text class="share-sub" v-if="r.joinerName != ''">已加入：{{ r.joinerName }}</text>
               </view>
-              <text class="share-status">{{ r.status == 'active' ? '生效中' : '待加入' }}</text>
+              <text class="share-status">{{ r.status == 'active' ? '已加入' : '待加入' }}</text>
             </view>
           </view>
           <view class="card" v-else>
@@ -43,39 +44,55 @@
         <view v-if="tab == 'join'">
           <view class="card card-pad">
             <text class="intro">输入工友分享的邀请码，加入对方的项目。</text>
-            <view class="main-btn" @tap="openJoin">
+            <view class="main-btn" @tap="openJoin('join')">
               <text class="main-btn-text">输入邀请码</text>
+            </view>
+          </view>
+          <view class="card" v-if="joined.length > 0">
+            <view class="share-row" v-for="(j, i) in joined" :key="'j'+j.id">
+              <view class="share-left">
+                <text class="share-name">{{ j.name }}</text>
+                <text class="share-sub">{{ j.subText }}</text>
+              </view>
+              <text class="share-status">{{ j.leader }}</text>
+            </view>
+          </view>
+          <view class="card" v-else>
+            <view class="empty-box">
+              <text class="empty-text">还没有加入任何共享项目</text>
             </view>
           </view>
         </view>
 
         <view v-if="tab == 'sub'">
           <view class="card card-pad">
-            <text class="intro">设置代班后，代班人可以在你不在时帮你记工。</text>
-            <view class="main-btn" @tap="openSub">
-              <text class="main-btn-text">添加代班</text>
+            <text class="intro">生成代班邀请码，代班人接受后可以在你不在时帮你记工。</text>
+            <view class="main-btn" @tap="openInvite('sub')">
+              <text class="main-btn-text">生成代班邀请码</text>
             </view>
           </view>
           <view class="card" v-if="rows.length > 0">
             <view class="share-row" v-for="(r, i) in rows" :key="r.id">
               <view class="share-left">
-                <text class="share-name">{{ r.projectName == '' ? '全部项目' : r.projectName }}</text>
-                <text class="share-sub">代班：{{ r.code }}</text>
+                <text class="share-name">{{ r.projectName }}</text>
+                <text class="share-sub">代班邀请码：{{ r.code }}</text>
+                <text class="share-sub" v-if="r.joinerName != ''">已接受：{{ r.joinerName }}</text>
               </view>
-              <text class="share-status">{{ r.status == 'active' ? '生效中' : '待加入' }}</text>
+              <text class="share-status">{{ r.status == 'active' ? '已接受' : '待接受' }}</text>
             </view>
           </view>
           <view class="card" v-else>
             <view class="empty-box">
-              <text class="empty-text">还没有代班</text>
+              <text class="empty-text">还没有代班邀请</text>
             </view>
           </view>
         </view>
 
         <view v-if="tab == 'accept'">
-          <view class="card">
-            <view class="empty-box">
-              <text class="empty-text">暂无可接受的代班邀请</text>
+          <view class="card card-pad">
+            <text class="intro">输入工友发来的代班邀请码，接受后即可帮对方记工。</text>
+            <view class="main-btn" @tap="openJoin('accept_sub')">
+              <text class="main-btn-text">输入代班邀请码</text>
             </view>
           </view>
         </view>
@@ -88,7 +105,7 @@
       <view class="sheet" @tap.stop="noop">
         <view class="sheet-head">
           <text class="sheet-cancel" @tap="closeInvite">关闭</text>
-          <text class="sheet-title">邀请共享</text>
+          <text class="sheet-title">{{ inviteTitle }}</text>
           <text class="sheet-ok" @tap="genCode">生成邀请码</text>
         </view>
         <view class="sheet-body">
@@ -113,7 +130,7 @@
 
     <view v-if="joinVisible" class="mask" @tap="closeJoin">
       <view class="dialog" @tap.stop="noop">
-        <text class="dialog-title">加入共享</text>
+        <text class="dialog-title">{{ joinTitle }}</text>
         <input class="dialog-input" v-model="joinCode" type="text" placeholder="输入 6 位邀请码"
           placeholder-class="input-ph" confirm-type="done" :focus="joinVisible" @confirm="submitJoin" />
         <view class="dialog-actions">
@@ -121,28 +138,9 @@
             <text class="dlg-btn-text">取消</text>
           </view>
           <view class="dlg-btn dlg-btn-primary" @tap="submitJoin">
-            <text class="dlg-btn-text dlg-btn-text-white">加入</text>
+            <text class="dlg-btn-text dlg-btn-text-white">{{ joinBtnText }}</text>
           </view>
         </view>
-      </view>
-    </view>
-
-    <view v-if="subVisible" class="mask" @tap="closeSub">
-      <view class="sheet" @tap.stop="noop">
-        <view class="sheet-head">
-          <text class="sheet-cancel" @tap="closeSub">取消</text>
-          <text class="sheet-title">选择代班成员</text>
-          <text class="sheet-ok"></text>
-        </view>
-        <scroll-view class="member-scroll" :scroll-y="true">
-          <view class="member-item" v-for="(m, i) in members" :key="m.id" @tap="chooseSub(m)">
-            <text class="member-name">{{ m.name }}</text>
-            <text class="member-job">{{ m.jobType }}</text>
-          </view>
-          <view class="pick-empty" v-if="members.length == 0">
-            <text class="empty-text">还没有成员</text>
-          </view>
-        </scroll-view>
       </view>
     </view>
 
@@ -162,28 +160,40 @@
     projectName: string = ''
     code: string = ''
     status: string = ''
-    targetPhone: string = ''
+    joinerName: string = ''
+  }
+
+  class JoinedRow {
+    id: number = 0
+    name: string = ''
+    leader: string = ''
+    role: string = ''
+    ownerName: string = ''
+    subText: string = ''
   }
 
   class PickItem {
     id: number = 0
     name: string = ''
-    jobType: string = ''
   }
 
   const tab = ref('invite')
   const rows = ref<ShareRow[]>([])
+  const joined = ref<JoinedRow[]>([])
   const projects = ref<PickItem[]>([])
-  const members = ref<PickItem[]>([])
 
   const inviteVisible = ref(false)
+  const inviteTitle = ref('邀请共享')
+  const genType = ref('invite')
   const inviteProjectId = ref(0)
   const inviteProjectName = ref('')
   const inviteCode = ref('')
 
   const joinVisible = ref(false)
   const joinCode = ref('')
-  const subVisible = ref(false)
+  const joinMode = ref('join')
+  const joinTitle = ref('加入共享')
+  const joinBtnText = ref('加入')
 
   const toastVisible = ref(false)
   const toastText = ref('')
@@ -210,37 +220,26 @@
       const arr = jArr(body, 'data')
       const list: PickItem[] = []
       for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        if (jNum(o, 'owner') == 0) {
+          continue
+        }
         const it = new PickItem()
-        it.id = jNum(arr[i], 'id')
-        it.name = jStr(arr[i], 'name')
+        it.id = jNum(o, 'id')
+        it.name = jStr(o, 'name')
         list.push(it)
       }
       projects.value = list
     }, (msg) => {
     })
-    apiGet('/admin/member_api.php?action=list', null, (body) => {
-      if (!checkAuth(body)) {
-        return
-      }
-      if (jNum(body, 'code') != 0) {
-        return
-      }
-      const arr = jArr(body, 'data')
-      const list: PickItem[] = []
-      for (let i = 0; i < arr.length; i++) {
-        const it = new PickItem()
-        it.id = jNum(arr[i], 'id')
-        it.name = jStr(arr[i], 'name')
-        it.jobType = jStr(arr[i], 'jobType')
-        list.push(it)
-      }
-      members.value = list
-    }, (msg) => {
-    })
   }
 
   function loadList() {
-    if (tab.value == 'join' || tab.value == 'accept') {
+    if (tab.value == 'join') {
+      loadJoined()
+      return
+    }
+    if (tab.value == 'accept') {
       rows.value = []
       return
     }
@@ -260,12 +259,42 @@
         r.projectName = jStr(o, 'project_name')
         r.code = jStr(o, 'code')
         r.status = jStr(o, 'status')
-        r.targetPhone = jStr(o, 'target_phone')
+        r.joinerName = jStr(o, 'joiner_name')
         list.push(r)
       }
       rows.value = list
     }, (msg) => {
       showToast(msg)
+    })
+  }
+
+  function loadJoined() {
+    apiGet('/admin/share_api.php?action=joined', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: JoinedRow[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const j = new JoinedRow()
+        j.id = jNum(o, 'id')
+        j.name = jStr(o, 'name')
+        j.leader = jStr(o, 'leader')
+        j.role = jStr(o, 'role')
+        j.ownerName = jStr(o, 'owner_name')
+        let st = j.role == 'sub' ? '代班' : '共享'
+        if (j.ownerName != '') {
+          st = st + ' · 来自 ' + j.ownerName
+        }
+        j.subText = st
+        list.push(j)
+      }
+      joined.value = list
+    }, (msg) => {
     })
   }
 
@@ -291,7 +320,9 @@
     loadList()
   }
 
-  function openInvite() {
+  function openInvite(type: string) {
+    genType.value = type
+    inviteTitle.value = type == 'sub' ? '受让代班' : '邀请共享'
     inviteCode.value = ''
     if (projects.value.length > 0) {
       inviteProjectId.value = projects.value[0].id
@@ -317,7 +348,7 @@
       showToast('请先在「项目管理」创建项目')
       return
     }
-    const params: UTSJSONObject = { project_id: inviteProjectId.value }
+    const params: UTSJSONObject = { project_id: inviteProjectId.value, type: genType.value }
     apiPost('/admin/share_api.php?action=invite', params, (body) => {
       if (!checkAuth(body)) {
         return
@@ -351,7 +382,10 @@
     })
   }
 
-  function openJoin() {
+  function openJoin(mode: string) {
+    joinMode.value = mode
+    joinTitle.value = mode == 'accept_sub' ? '接受代班' : '加入共享'
+    joinBtnText.value = mode == 'accept_sub' ? '接受' : '加入'
     joinCode.value = ''
     joinVisible.value = true
   }
@@ -367,7 +401,7 @@
       return
     }
     const params: UTSJSONObject = { code: code }
-    apiPost('/admin/share_api.php?action=join', params, (body) => {
+    apiPost('/admin/share_api.php?action=' + joinMode.value, params, (body) => {
       if (!checkAuth(body)) {
         return
       }
@@ -377,35 +411,6 @@
       }
       joinVisible.value = false
       showToast(jStr(body, 'msg'))
-    }, (msg) => {
-      showToast(msg)
-    })
-  }
-
-  function openSub() {
-    subVisible.value = true
-  }
-
-  function closeSub() {
-    subVisible.value = false
-  }
-
-  function chooseSub(m: PickItem) {
-    const pid = projects.value.length > 0 ? projects.value[0].id : 0
-    const params: UTSJSONObject = {
-      project_id: pid,
-      member_id: m.id
-    }
-    apiPost('/admin/share_api.php?action=substitute', params, (body) => {
-      if (!checkAuth(body)) {
-        return
-      }
-      if (jNum(body, 'code') != 0) {
-        showToast(jStr(body, 'msg'))
-        return
-      }
-      subVisible.value = false
-      showToast('已设置代班')
       loadList()
     }, (msg) => {
       showToast(msg)
@@ -653,32 +658,6 @@
     color: #b9b9bf;
     font-size: 25rpx;
     letter-spacing: 0rpx;
-  }
-
-  .member-scroll {
-    max-height: 600rpx;
-  }
-
-  .member-item {
-    height: 96rpx;
-    padding: 0 32rpx;
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    border-top-width: 1rpx;
-    border-top-style: solid;
-    border-top-color: #f2f2f5;
-  }
-
-  .member-name {
-    font-size: 28rpx;
-    color: #222226;
-  }
-
-  .member-job {
-    font-size: 22rpx;
-    color: #9a9aa0;
   }
 
   .bottom-space {

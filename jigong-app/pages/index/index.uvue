@@ -146,16 +146,13 @@
 
   const quickList: QuickItem[] = [
     buildQuick('记一笔', '/static/images/quick_record.png', '/pages/record/record'),
-    buildQuick('流水', '/static/images/quick_flow.png', '/pages/flow/flow'),
-    buildQuick('日历', '/static/images/quick_flow.png', '/pages/calendar/calendar'),
-    buildQuick('考勤表', '/static/images/quick_flow.png', '/pages/attendance/attendance'),
-    buildQuick('项目管理', '/static/images/quick_project.png', '/pages/project/project'),
     buildQuick('付款', '/static/images/quick_payment.png', '/pages/payment/payment'),
-    buildQuick('工资管理', '/static/images/quick_setting.png', '/pages/wage/wage'),
     buildQuick('对账', '/static/images/quick_flow.png', '/pages/reconcile/reconcile'),
+    buildQuick('日历', '/static/images/quick_flow.png', '/pages/calendar/calendar'),
+    buildQuick('流水', '/static/images/quick_flow.png', '/pages/flow/flow'),
+    buildQuick('项目管理', '/static/images/quick_project.png', '/pages/project/project'),
     buildQuick('共享管理', '/static/images/quick_setting.png', '/pages/share/share'),
-    buildQuick('成员管理', '/static/images/user_icon.png', '/pages/member/member'),
-    buildQuick('设置', '/static/images/quick_setting.png', '/pages/settings/settings')
+    buildQuick('考勤表', '/static/images/quick_flow.png', '/pages/attendance/attendance')
   ]
 
   const projectQuick: QuickItem = buildQuick('项目管理', '', '/pages/project/project')
@@ -413,7 +410,7 @@
   }
 
   .grid-item {
-    width: 33.33%;
+    width: 25%;
     padding: 16rpx 0;
     display: flex;
     flex-direction: column;

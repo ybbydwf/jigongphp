@@ -30,18 +30,39 @@ function member_wages($uid)
     return $map;
 }
 
-/* 最近记工记录（含成员明细） */
+/* 当前用户已加入的共享项目 ID */
+function shared_project_ids($uid)
+{
+    $stmt = db()->prepare("SELECT project_id FROM project_access WHERE user_id = :uid AND status = 'active'");
+    $stmt->execute(array(':uid' => $uid));
+    $ids = array();
+    foreach ($stmt->fetchAll() as $s) { $ids[] = (int)$s['project_id']; }
+    return $ids;
+}
+
+/* 最近记工记录（含成员明细，包含已加入的共享项目） */
 function fetch_recent_records($uid, $limit)
 {
     $pdo = db();
     $limit = max(1, min(200, (int)$limit));
-    $stmt = $pdo->prepare("SELECT r.*, p.name AS project_name
+    $shared = array();
+    $stmt = $pdo->prepare("SELECT project_id FROM project_access WHERE user_id = :uid AND status = 'active'");
+    $stmt->execute(array(':uid' => $uid));
+    foreach ($stmt->fetchAll() as $s) { $shared[] = (int)$s['project_id']; }
+
+    $scope = 'r.user_id = :uid';
+    if ($shared) {
+        $scope = '(r.user_id = :uid OR r.project_id IN (' . implode(',', $shared) . '))';
+    }
+    $where = "(r.status = 1 AND $scope) OR r.operator_uid = :op";
+    $stmt = $pdo->prepare("SELECT r.*, p.name AS project_name, u.username AS operator_name
                            FROM work_records r
                            LEFT JOIN projects p ON p.id = r.project_id
-                           WHERE r.user_id = :uid
+                           LEFT JOIN users u ON u.id = r.operator_uid
+                           WHERE $where
                            ORDER BY r.work_date DESC, r.id DESC
                            LIMIT $limit");
-    $stmt->execute(array(':uid' => $uid));
+    $stmt->execute(array(':uid' => $uid, ':op' => $uid));
     $records = $stmt->fetchAll();
 
     $ids = array();
@@ -52,7 +73,7 @@ function fetch_recent_records($uid, $limit)
         $rows = $pdo->query("SELECT i.*, m.name AS member_name, m.job_type
                              FROM work_record_items i
                              LEFT JOIN members m ON m.id = i.member_id
-                             WHERE i.record_id IN ($in) AND i.user_id = " . (int)$uid . "
+                             WHERE i.record_id IN ($in)
                              ORDER BY i.id ASC")->fetchAll();
         foreach ($rows as $row) {
             $itemsMap[(int)$row['record_id']][] = array(
@@ -76,7 +97,7 @@ function record_fee_map($uid, $ids)
     $in = implode(',', array_map('intval', $ids));
     $rows = db()->query("SELECT record_id, COALESCE(SUM(amount), 0) AS fee
                          FROM record_expenses
-                         WHERE record_id IN ($in) AND user_id = " . (int)$uid . "
+                         WHERE record_id IN ($in)
                          GROUP BY record_id")->fetchAll();
     $map = array();
     foreach ($rows as $r) { $map[(int)$r['record_id']] = (float)$r['fee']; }
@@ -107,12 +128,12 @@ if ($action === 'save') {
     if (!$dates) { json_out(1, '请选择日期'); }
     if (!$memberIds) { json_out(1, '请选择成员'); }
 
-    // 校验项目和成员归属
-    $stmt = $pdo->prepare('SELECT id FROM projects WHERE id = :id AND user_id = :uid LIMIT 1');
-    $stmt->execute(array(':id' => $projectId, ':uid' => $uid));
-    if (!$stmt->fetch()) { json_out(1, '项目不存在'); }
+    // 校验项目访问权限（自有或共享），共享项目的数据写入项目所有者账号
+    $ctx = project_ctx($uid, $projectId);
+    if (!$ctx) { json_out(1, '项目不存在或无权访问'); }
+    $dataUid = $ctx['owner_uid'];
 
-    $wages = member_wages($uid);
+    $wages = member_wages($dataUid);
     $memberIds = array_values(array_filter($memberIds, function ($id) use ($wages) {
         return isset($wages[$id]);
     }));
@@ -178,32 +199,33 @@ if ($action === 'save') {
     }
 
     $grand = $total + $expenseGrand;
+    $recStatus = ($ctx['role'] === 'owner') ? 1 : 0;
 
     try {
         $pdo->beginTransaction();
         foreach ($dates as $date) {
             $stmt = $pdo->prepare('INSERT INTO work_records
-                (user_id, project_id, work_date, work_type, piece_content, piece_price, piece_qty, short_wage, overtime, other_fee, remark, images, total_amount)
-                VALUES (:uid, :pid, :d, :wt, :pc, :pp, :pq, :sw, :ot, :fee, :remark, :images, :total)');
+                (user_id, project_id, work_date, work_type, piece_content, piece_price, piece_qty, short_wage, overtime, other_fee, remark, images, total_amount, status, operator_uid)
+                VALUES (:uid, :pid, :d, :wt, :pc, :pp, :pq, :sw, :ot, :fee, :remark, :images, :total, :status, :opuid)');
             $stmt->execute(array(
-                ':uid' => $uid, ':pid' => $projectId, ':d' => $date, ':wt' => $workType,
+                ':uid' => $dataUid, ':pid' => $projectId, ':d' => $date, ':wt' => $workType,
                 ':pc' => $pieceContent, ':pp' => $piecePrice, ':pq' => $pieceQty, ':sw' => $shortWage,
                 ':ot' => $overtime, ':fee' => $expenseGrand, ':remark' => $remark,
                 ':images' => $imageList ? json_encode($imageList, JSON_UNESCAPED_UNICODE) : null,
-                ':total' => $grand
+                ':total' => $grand, ':status' => $recStatus, ':opuid' => $uid
             ));
             $rid = (int)$pdo->lastInsertId();
             foreach ($items as $it) {
                 $stmt = $pdo->prepare('INSERT INTO work_record_items (user_id, record_id, member_id, attendance, work_qty, overtime_qty, amount)
                                        VALUES (:uid, :rid, :mid, :att, :qty, :ot, :amount)');
                 $stmt->execute(array(
-                    ':uid' => $uid, ':rid' => $rid, ':mid' => $it['member_id'],
+                    ':uid' => $dataUid, ':rid' => $rid, ':mid' => $it['member_id'],
                     ':att' => $it['attendance'], ':qty' => $it['qty'], ':ot' => $it['ot'], ':amount' => $it['amount']
                 ));
             }
             foreach ($expenseRows as $ex) {
                 $stmt = $pdo->prepare('INSERT INTO record_expenses (user_id, record_id, title, amount) VALUES (:uid, :rid, :t, :a)');
-                $stmt->execute(array(':uid' => $uid, ':rid' => $rid, ':t' => $ex['title'], ':a' => $ex['amount']));
+                $stmt->execute(array(':uid' => $dataUid, ':rid' => $rid, ':t' => $ex['title'], ':a' => $ex['amount']));
             }
         }
         $pdo->commit();
@@ -262,6 +284,10 @@ if ($action === 'flow_list') {
                 'work_qty' => $it['work_qty'],
                 'overtime' => (float)$r['overtime'],
                 'amount' => round($it['amount'] + $fee, 2),
+                'status' => (int)$r['status'],
+                'operator_uid' => (int)$r['operator_uid'],
+                'operator_name' => (string)$r['operator_name'],
+                'is_mine' => (int)$r['operator_uid'] === (int)$uid,
             );
         }
     }
@@ -274,18 +300,19 @@ if ($action === 'detail') {
     $stmt = $pdo->prepare('SELECT r.*, p.name AS project_name, p.leader
                            FROM work_records r
                            LEFT JOIN projects p ON p.id = r.project_id
-                           WHERE r.id = :id AND r.user_id = :uid LIMIT 1');
-    $stmt->execute(array(':id' => $recordId, ':uid' => $uid));
+                           WHERE r.id = :id LIMIT 1');
+    $stmt->execute(array(':id' => $recordId));
     $rec = $stmt->fetch();
     if (!$rec) { json_out(1, '记录不存在'); }
+    if (!project_ctx($uid, (int)$rec['project_id'])) { json_out(1, '记录不存在'); }
 
     $stmt = $pdo->prepare('SELECT i.*, m.name AS member_name, m.job_type, COALESCE(j.daily_wage, 0) AS wage, j.hours_per_unit AS hours
                            FROM work_record_items i
                            LEFT JOIN members m ON m.id = i.member_id
                            LEFT JOIN job_types j ON j.user_id = m.user_id AND j.name = m.job_type
-                           WHERE i.record_id = :rid AND i.user_id = :uid
+                           WHERE i.record_id = :rid
                            ORDER BY i.id ASC');
-    $stmt->execute(array(':rid' => $recordId, ':uid' => $uid));
+    $stmt->execute(array(':rid' => $recordId));
     $items = $stmt->fetchAll();
 
     $target = null;
@@ -294,8 +321,8 @@ if ($action === 'detail') {
     }
     if (!$target && $items) { $target = $items[0]; }
 
-    $stmt = $pdo->prepare('SELECT title, amount FROM record_expenses WHERE record_id = :rid AND user_id = :uid ORDER BY id ASC');
-    $stmt->execute(array(':rid' => $recordId, ':uid' => $uid));
+    $stmt = $pdo->prepare('SELECT title, amount FROM record_expenses WHERE record_id = :rid ORDER BY id ASC');
+    $stmt->execute(array(':rid' => $recordId));
     $expenses = $stmt->fetchAll();
     $feePerPerson = 0;
     foreach ($expenses as $e) { $feePerPerson += (float)$e['amount']; }
@@ -346,16 +373,21 @@ if ($action === 'day_summary') {
     $month = isset($_GET['month']) ? $_GET['month'] : date('Y-m');
     if (!preg_match('/^\d{4}-\d{2}$/', $month)) { json_out(1, '月份格式错误'); }
     $pid = isset($_GET['project_id']) ? (int)$_GET['project_id'] : 0;
+    $dataUid = $uid;
+    $sharedIds = array();
     if ($pid > 0) {
-        $stmt = $pdo->prepare('SELECT id FROM projects WHERE id = :id AND user_id = :uid LIMIT 1');
-        $stmt->execute(array(':id' => $pid, ':uid' => $uid));
-        if (!$stmt->fetch()) { json_out(1, '项目不存在'); }
+        $ctx = project_ctx($uid, $pid);
+        if (!$ctx) { json_out(1, '项目不存在'); }
+        $dataUid = $ctx['owner_uid'];
+    } else {
+        $sharedIds = shared_project_ids($uid);
     }
     $first = $month . '-01';
     $last = date('Y-m-t', strtotime($first));
 
-    $where = 'r.user_id = :u1 AND r.work_date BETWEEN :f1 AND :t1';
-    $params = array(':u1' => $uid, ':f1' => $first, ':t1' => $last);
+    $scope = $pid > 0 ? 'r.user_id = :u1' : ($sharedIds ? '(r.user_id = :u1 OR r.project_id IN (' . implode(',', $sharedIds) . '))' : 'r.user_id = :u1');
+    $where = 'r.status = 1 AND ' . $scope . ' AND r.work_date BETWEEN :f1 AND :t1';
+    $params = array(':u1' => $pid > 0 ? $dataUid : $uid, ':f1' => $first, ':t1' => $last);
     if ($pid > 0) {
         $where .= ' AND r.project_id = :pid1';
         $params[':pid1'] = $pid;
@@ -387,8 +419,9 @@ if ($action === 'day_summary') {
         $map[$d]['notes'] = (int)$row['notes'];
     }
 
-    $pwhere = 'user_id = :u2 AND pay_date BETWEEN :f2 AND :t2';
-    $pp = array(':u2' => $uid, ':f2' => $first, ':t2' => $last);
+    $pScope = $pid > 0 ? 'user_id = :u2' : ($sharedIds ? '(user_id = :u2 OR project_id IN (' . implode(',', $sharedIds) . '))' : 'user_id = :u2');
+    $pwhere = $pScope . ' AND pay_date BETWEEN :f2 AND :t2';
+    $pp = array(':u2' => $pid > 0 ? $dataUid : $uid, ':f2' => $first, ':t2' => $last);
     if ($pid > 0) {
         $pwhere .= ' AND project_id = :pid2';
         $pp[':pid2'] = $pid;
@@ -412,6 +445,13 @@ if ($action === 'day_summary') {
 if ($action === 'day_detail') {
     $date = isset($_GET['date']) ? $_GET['date'] : '';
     if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) { json_out(1, '日期格式错误'); }
+    $sharedIds = shared_project_ids($uid);
+    $recScope = 'r.status = 1 AND ' . ($sharedIds
+        ? '(r.user_id = ' . (int)$uid . ' OR r.project_id IN (' . implode(',', $sharedIds) . '))'
+        : 'r.user_id = ' . (int)$uid);
+    $payScope = $sharedIds
+        ? '(pay.user_id = ' . (int)$uid . ' OR pay.project_id IN (' . implode(',', $sharedIds) . '))'
+        : 'pay.user_id = ' . (int)$uid;
 
     $stmt = $pdo->prepare('SELECT r.id AS record_id, i.member_id, m.name AS member_name, r.project_id, p.name AS project_name,
                                   i.work_qty, i.overtime_qty, i.amount
@@ -419,9 +459,9 @@ if ($action === 'day_detail') {
                            JOIN work_records r ON r.id = i.record_id
                            LEFT JOIN members m ON m.id = i.member_id
                            LEFT JOIN projects p ON p.id = r.project_id
-                           WHERE i.user_id = :u1 AND r.work_date = :d1
+                           WHERE ' . $recScope . ' AND r.work_date = :d1
                            ORDER BY m.is_default DESC, m.id ASC, r.id ASC');
-    $stmt->execute(array(':u1' => $uid, ':d1' => $date));
+    $stmt->execute(array(':d1' => $date));
     $items = $stmt->fetchAll();
     $qty = 0;
     $wage = 0;
@@ -436,8 +476,8 @@ if ($action === 'day_detail') {
 
     $stmt = $pdo->prepare('SELECT e.title AS name, e.amount FROM record_expenses e
                            JOIN work_records r ON r.id = e.record_id
-                           WHERE r.user_id = :u2 AND r.work_date = :d2 ORDER BY e.id ASC');
-    $stmt->execute(array(':u2' => $uid, ':d2' => $date));
+                           WHERE ' . $recScope . ' AND r.work_date = :d2 ORDER BY e.id ASC');
+    $stmt->execute(array(':d2' => $date));
     $expenses = $stmt->fetchAll();
 
     $stmt = $pdo->prepare('SELECT pay.id, pay.amount, pay.remark, pay.item_name, pay.pay_method,
@@ -445,8 +485,8 @@ if ($action === 'day_detail') {
                            FROM payments pay
                            LEFT JOIN members m ON m.id = pay.member_id
                            LEFT JOIN projects p ON p.id = pay.project_id
-                           WHERE pay.user_id = :u3 AND pay.pay_date = :d3 ORDER BY pay.id ASC');
-    $stmt->execute(array(':u3' => $uid, ':d3' => $date));
+                           WHERE ' . $payScope . ' AND pay.pay_date = :d3 ORDER BY pay.id ASC');
+    $stmt->execute(array(':d3' => $date));
     $payments = $stmt->fetchAll();
     $paid = 0;
     foreach ($payments as &$pay) {
@@ -455,8 +495,8 @@ if ($action === 'day_detail') {
     }
     unset($pay);
 
-    $stmt = $pdo->prepare('SELECT COUNT(*) AS cnt, SUM(total_amount) AS total FROM work_records WHERE user_id = :u4 AND work_date = :d4');
-    $stmt->execute(array(':u4' => $uid, ':d4' => $date));
+    $stmt = $pdo->prepare('SELECT COUNT(*) AS cnt, SUM(total_amount) AS total FROM work_records r WHERE ' . $recScope . ' AND r.work_date = :d4');
+    $stmt->execute(array(':d4' => $date));
     $sum = $stmt->fetch();
 
     json_out(0, 'ok', array(
@@ -472,46 +512,123 @@ if ($action === 'day_detail') {
     ));
 }
 
+/* 待确认记工（项目所有者查看） */
+if ($action === 'pending') {
+    $stmt = $pdo->prepare("SELECT r.*, p.name AS project_name, u.username AS operator_name
+                           FROM work_records r
+                           JOIN projects p ON p.id = r.project_id
+                           LEFT JOIN users u ON u.id = r.operator_uid
+                           WHERE p.user_id = :uid AND r.status = 0
+                           ORDER BY r.work_date DESC, r.id DESC LIMIT 100");
+    $stmt->execute(array(':uid' => $uid));
+    $records = $stmt->fetchAll();
+    $ids = array();
+    foreach ($records as $r) { $ids[] = (int)$r['id']; }
+    $itemsMap = array();
+    if ($ids) {
+        $in = implode(',', $ids);
+        $rows = $pdo->query("SELECT i.record_id, i.member_id, m.name AS member_name, i.attendance,
+                                    i.work_qty, i.overtime_qty, i.amount
+                             FROM work_record_items i
+                             LEFT JOIN members m ON m.id = i.member_id
+                             WHERE i.record_id IN ($in) ORDER BY i.id ASC")->fetchAll();
+        foreach ($rows as $row) {
+            $itemsMap[(int)$row['record_id']][] = array(
+                'member_id' => (int)$row['member_id'], 'member_name' => $row['member_name'],
+                'attendance' => $row['attendance'], 'work_qty' => (float)$row['work_qty'],
+                'overtime' => (float)$row['overtime_qty'], 'amount' => (float)$row['amount'],
+            );
+        }
+    }
+    $out = array();
+    foreach ($records as $r) {
+        $rid = (int)$r['id'];
+        $out[] = array(
+            'id' => $rid, 'project_id' => (int)$r['project_id'], 'project_name' => $r['project_name'],
+            'work_date' => $r['work_date'], 'work_type' => $r['work_type'],
+            'total' => (float)$r['total_amount'], 'remark' => $r['remark'],
+            'operator_name' => (string)$r['operator_name'],
+            'created_at' => $r['created_at'],
+            'items' => isset($itemsMap[$rid]) ? $itemsMap[$rid] : array(),
+        );
+    }
+    json_out(0, 'ok', $out);
+}
+
+/* 确认 / 驳回（仅项目所有者） */
+if ($action === 'confirm' || $action === 'reject') {
+    $recordId = isset($input['id']) ? (int)$input['id'] : 0;
+    $stmt = $pdo->prepare('SELECT r.id, r.status, p.user_id
+                           FROM work_records r JOIN projects p ON p.id = r.project_id
+                           WHERE r.id = :id LIMIT 1');
+    $stmt->execute(array(':id' => $recordId));
+    $rec = $stmt->fetch();
+    if (!$rec) { json_out(1, '记录不存在'); }
+    if ((int)$rec['user_id'] !== (int)$uid) { json_out(1, '只有项目所有者可以操作'); }
+    if ((int)$rec['status'] !== 0) { json_out(1, '该记录已处理'); }
+    $newStatus = $action === 'confirm' ? 1 : 2;
+    $stmt = $pdo->prepare('UPDATE work_records SET status = :st, confirmed_at = NOW() WHERE id = :id');
+    $stmt->execute(array(':st' => $newStatus, ':id' => $recordId));
+    json_out(0, $action === 'confirm' ? '已确认' : '已驳回');
+}
+
+/* 重新提交（被驳回的记录由记录人重新提交确认） */
+if ($action === 'resubmit') {
+    $recordId = isset($input['id']) ? (int)$input['id'] : 0;
+    $stmt = $pdo->prepare('SELECT id, status, operator_uid FROM work_records WHERE id = :id LIMIT 1');
+    $stmt->execute(array(':id' => $recordId));
+    $rec = $stmt->fetch();
+    if (!$rec) { json_out(1, '记录不存在'); }
+    if ((int)$rec['operator_uid'] !== (int)$uid) { json_out(1, '只能重新提交自己的记录'); }
+    if ((int)$rec['status'] !== 2) { json_out(1, '该记录不是驳回状态'); }
+    $stmt = $pdo->prepare('UPDATE work_records SET status = 0, confirmed_at = NULL WHERE id = :id');
+    $stmt->execute(array(':id' => $recordId));
+    json_out(0, '已重新提交，等待确认');
+}
+
 if ($action === 'delete') {
     $recordId = isset($input['id']) ? (int)$input['id'] : 0;
     $memberId = isset($input['member_id']) ? (int)$input['member_id'] : 0;
     if ($recordId <= 0) { json_out(1, '参数错误'); }
 
-    $stmt = $pdo->prepare('SELECT id FROM work_records WHERE id = :id AND user_id = :uid LIMIT 1');
-    $stmt->execute(array(':id' => $recordId, ':uid' => $uid));
-    if (!$stmt->fetch()) { json_out(1, '记录不存在'); }
+    $stmt = $pdo->prepare('SELECT id, user_id, project_id FROM work_records WHERE id = :id LIMIT 1');
+    $stmt->execute(array(':id' => $recordId));
+    $rec = $stmt->fetch();
+    if (!$rec) { json_out(1, '记录不存在'); }
+    if (!project_ctx($uid, (int)$rec['project_id'])) { json_out(1, '记录不存在'); }
+    $dataUid = (int)$rec['user_id'];
 
     if ($memberId > 0) {
         // 只删除该成员的一份流水，并重算记录合计
         $stmt = $pdo->prepare('DELETE FROM work_record_items WHERE record_id = :rid AND member_id = :mid AND user_id = :uid');
-        $stmt->execute(array(':rid' => $recordId, ':mid' => $memberId, ':uid' => $uid));
+        $stmt->execute(array(':rid' => $recordId, ':mid' => $memberId, ':uid' => $dataUid));
         if ($stmt->rowCount() <= 0) { json_out(1, '记录不存在'); }
 
         $stmt = $pdo->prepare('SELECT COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS sum_amount FROM work_record_items WHERE record_id = :rid AND user_id = :uid');
-        $stmt->execute(array(':rid' => $recordId, ':uid' => $uid));
+        $stmt->execute(array(':rid' => $recordId, ':uid' => $dataUid));
         $left = $stmt->fetch();
 
         if ((int)$left['cnt'] === 0) {
-            $pdo->prepare('DELETE FROM work_records WHERE id = :id AND user_id = :uid')->execute(array(':id' => $recordId, ':uid' => $uid));
-            $pdo->prepare('DELETE FROM record_expenses WHERE record_id = :id AND user_id = :uid')->execute(array(':id' => $recordId, ':uid' => $uid));
+            $pdo->prepare('DELETE FROM work_records WHERE id = :id AND user_id = :uid')->execute(array(':id' => $recordId, ':uid' => $dataUid));
+            $pdo->prepare('DELETE FROM record_expenses WHERE record_id = :id AND user_id = :uid')->execute(array(':id' => $recordId, ':uid' => $dataUid));
         } else {
             $stmt = $pdo->prepare('SELECT COALESCE(SUM(amount), 0) FROM record_expenses WHERE record_id = :rid AND user_id = :uid');
-            $stmt->execute(array(':rid' => $recordId, ':uid' => $uid));
+            $stmt->execute(array(':rid' => $recordId, ':uid' => $dataUid));
             $feePerPerson = (float)$stmt->fetchColumn();
             $otherFee = round($feePerPerson * (int)$left['cnt'], 2);
             $newTotal = round((float)$left['sum_amount'] + $otherFee, 2);
             $stmt = $pdo->prepare('UPDATE work_records SET other_fee = :fee, total_amount = :total WHERE id = :id AND user_id = :uid');
-            $stmt->execute(array(':fee' => $otherFee, ':total' => $newTotal, ':id' => $recordId, ':uid' => $uid));
+            $stmt->execute(array(':fee' => $otherFee, ':total' => $newTotal, ':id' => $recordId, ':uid' => $dataUid));
         }
         json_out(0, '已删除');
     }
 
     $stmt = $pdo->prepare('DELETE FROM work_records WHERE id = :id AND user_id = :uid');
-    $stmt->execute(array(':id' => $recordId, ':uid' => $uid));
+    $stmt->execute(array(':id' => $recordId, ':uid' => $dataUid));
     $stmt = $pdo->prepare('DELETE FROM work_record_items WHERE record_id = :id AND user_id = :uid');
-    $stmt->execute(array(':id' => $recordId, ':uid' => $uid));
+    $stmt->execute(array(':id' => $recordId, ':uid' => $dataUid));
     $stmt = $pdo->prepare('DELETE FROM record_expenses WHERE record_id = :id AND user_id = :uid');
-    $stmt->execute(array(':id' => $recordId, ':uid' => $uid));
+    $stmt->execute(array(':id' => $recordId, ':uid' => $dataUid));
     json_out(0, '已删除');
 }
 

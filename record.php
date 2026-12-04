@@ -7,23 +7,40 @@ ensure_schema();
 $uid = current_uid();
 $pdo = db();
 
+$projects = array();
 $stmt = $pdo->prepare('SELECT id, name FROM projects WHERE user_id = :uid AND status = 1 AND hidden = 0 ORDER BY sort_order ASC, id ASC');
 $stmt->execute(array(':uid' => $uid));
-$projects = $stmt->fetchAll();
+foreach ($stmt->fetchAll() as $p) { $projects[(int)$p['id']] = $p; }
+$stmt = $pdo->prepare("SELECT p.id, p.name FROM project_access a JOIN projects p ON p.id = a.project_id
+                       WHERE a.user_id = :uid AND a.status = 'active' AND p.status = 1 AND p.hidden = 0
+                       ORDER BY p.sort_order ASC, p.id ASC");
+$stmt->execute(array(':uid' => $uid));
+foreach ($stmt->fetchAll() as $p) {
+    if (!isset($projects[(int)$p['id']])) { $projects[(int)$p['id']] = $p; }
+}
+$projects = array_values($projects);
+
+$defaultProject = $projects ? (int)$projects[0]['id'] : 0;
+$stmt = $pdo->prepare("SELECT project_id FROM work_records WHERE user_id = :uid ORDER BY id DESC LIMIT 1");
+$stmt->execute(array(':uid' => $uid));
+$lastProject = (int)$stmt->fetchColumn();
+if ($lastProject) {
+    foreach ($projects as $p) {
+        if ((int)$p['id'] === $lastProject) { $defaultProject = $lastProject; break; }
+    }
+}
+
+$dataUid = $uid;
+$ctx = project_ctx($uid, $defaultProject);
+if ($ctx) { $dataUid = $ctx['owner_uid']; }
 
 $stmt = $pdo->prepare('SELECT m.id, m.name, m.avatar, m.is_default, m.job_type, COALESCE(j.daily_wage, 0) AS wage, j.hours_per_unit AS hours
                        FROM members m
                        LEFT JOIN job_types j ON j.user_id = m.user_id AND j.name = m.job_type
                        WHERE m.user_id = :uid AND m.status = 1
                        ORDER BY m.is_default DESC, m.id ASC');
-$stmt->execute(array(':uid' => $uid));
+$stmt->execute(array(':uid' => $dataUid));
 $members = $stmt->fetchAll();
-
-$defaultProject = $projects ? (int)$projects[0]['id'] : 0;
-$stmt = $pdo->prepare("SELECT project_id FROM work_records WHERE user_id = :uid ORDER BY id DESC LIMIT 1");
-$stmt->execute(array(':uid' => $uid));
-$lastProject = (int)$stmt->fetchColumn();
-if ($lastProject) { $defaultProject = $lastProject; }
 
 $data = array(
     'projects' => array_map(function ($p) { return array('id' => (int)$p['id'], 'name' => $p['name']); }, $projects),
@@ -200,4 +217,4 @@ page_head(array('title' => '记一笔', 'back' => 'index.php', 'page' => 'record
 
 <script>window.RECORD_DATA = <?php echo json_encode($data, JSON_UNESCAPED_UNICODE); ?>;</script>
 <?php
-page_end(array('js' => array('record.js?v=5')));
+page_end(array('js' => array('record.js?v=6')));

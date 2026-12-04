@@ -31,7 +31,7 @@ function page_head($opt = array())
 <meta name="format-detection" content="telephone=no">
 <title><?php echo h($title); ?></title>
 <link rel="stylesheet" href="css/base.css?v=1">
-<link rel="stylesheet" href="css/pages.css?v=14">
+<link rel="stylesheet" href="css/pages.css?v=16">
 <?php foreach ($css as $c): ?>
 <link rel="stylesheet" href="css/<?php echo h($c); ?>">
 <?php endforeach; ?>

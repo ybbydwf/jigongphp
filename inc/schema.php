@@ -76,6 +76,75 @@ function ensure_schema()
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='共享与代班'");
     }
 
+    // 共享邀请：记录加入者
+    if (!column_exists('shares', 'joiner_uid')) {
+        $pdo->exec("ALTER TABLE `shares` ADD COLUMN `joiner_uid` INT UNSIGNED NOT NULL DEFAULT 0 AFTER `code`");
+    }
+    if (!column_exists('shares', 'joined_at')) {
+        $pdo->exec("ALTER TABLE `shares` ADD COLUMN `joined_at` DATETIME NULL AFTER `joiner_uid`");
+    }
+
+    // ---------- 项目共享权限 ----------
+    if (!table_exists('project_access')) {
+        $pdo->exec("CREATE TABLE `project_access` (
+            `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            `project_id` INT UNSIGNED NOT NULL DEFAULT 0,
+            `owner_uid` INT UNSIGNED NOT NULL DEFAULT 0,
+            `user_id` INT UNSIGNED NOT NULL DEFAULT 0,
+            `role` VARCHAR(20) NOT NULL DEFAULT 'share',
+            `status` VARCHAR(20) NOT NULL DEFAULT 'active',
+            `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uk_user_project` (`user_id`, `project_id`),
+            KEY `idx_project` (`project_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='项目共享权限'");
+    }
+
+    // ---------- 成员报名：项目专属填写链接 + 待确认 ----------
+    if (!table_exists('member_invites')) {
+        $pdo->exec("CREATE TABLE `member_invites` (
+            `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            `user_id` INT UNSIGNED NOT NULL DEFAULT 0,
+            `project_id` INT UNSIGNED NOT NULL DEFAULT 0,
+            `code` VARCHAR(20) NOT NULL DEFAULT '',
+            `status` VARCHAR(10) NOT NULL DEFAULT 'active',
+            `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (`id`),
+            UNIQUE KEY `uk_code` (`code`),
+            UNIQUE KEY `uk_user_project` (`user_id`, `project_id`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='成员报名链接'");
+    }
+    if (!table_exists('member_applications')) {
+        $pdo->exec("CREATE TABLE `member_applications` (
+            `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+            `invite_id` INT UNSIGNED NOT NULL DEFAULT 0,
+            `user_id` INT UNSIGNED NOT NULL DEFAULT 0,
+            `project_id` INT UNSIGNED NOT NULL DEFAULT 0,
+            `name` VARCHAR(20) NOT NULL DEFAULT '',
+            `phone` VARCHAR(11) NOT NULL DEFAULT '',
+            `job_type` VARCHAR(20) NOT NULL DEFAULT '',
+            `id_card` VARCHAR(18) NOT NULL DEFAULT '',
+            `bank_card` VARCHAR(30) NOT NULL DEFAULT '',
+            `bank_name` VARCHAR(100) NOT NULL DEFAULT '',
+            `bank_code` VARCHAR(30) NOT NULL DEFAULT '',
+            `status` TINYINT NOT NULL DEFAULT 0 COMMENT '0待确认 1已通过 2已驳回',
+            `member_id` INT UNSIGNED NOT NULL DEFAULT 0,
+            `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            `confirmed_at` DATETIME NULL,
+            PRIMARY KEY (`id`),
+            KEY `idx_user_status` (`user_id`, `status`)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='成员报名待确认'");
+    }
+    if (!column_exists('member_applications', 'bank_card_photo')) {
+        $pdo->exec("ALTER TABLE `member_applications` ADD COLUMN `bank_card_photo` VARCHAR(255) NOT NULL DEFAULT '' AFTER `bank_code`");
+    }
+    if (!column_exists('member_applications', 'id_card_front')) {
+        $pdo->exec("ALTER TABLE `member_applications` ADD COLUMN `id_card_front` VARCHAR(255) NOT NULL DEFAULT '' AFTER `bank_card_photo`");
+    }
+    if (!column_exists('member_applications', 'id_card_back')) {
+        $pdo->exec("ALTER TABLE `member_applications` ADD COLUMN `id_card_back` VARCHAR(255) NOT NULL DEFAULT '' AFTER `id_card_front`");
+    }
+
     // ---------- 用户资料 ----------
     if (!column_exists('users', 'avatar')) {
         $pdo->exec("ALTER TABLE `users` ADD COLUMN `avatar` VARCHAR(255) NULL AFTER `password`");
@@ -84,6 +153,16 @@ function ensure_schema()
     // ---------- 记工记录补充字段 ----------
     if (!column_exists('work_records', 'images')) {
         $pdo->exec("ALTER TABLE `work_records` ADD COLUMN `images` TEXT NULL COMMENT '备注图片(JSON)' AFTER `remark`");
+    }
+    // 确认状态：0=待确认 1=已确认 2=已驳回，历史记录默认已确认
+    if (!column_exists('work_records', 'status')) {
+        $pdo->exec("ALTER TABLE `work_records` ADD COLUMN `status` TINYINT NOT NULL DEFAULT 1 COMMENT '0待确认 1已确认 2已驳回' AFTER `images`");
+    }
+    if (!column_exists('work_records', 'operator_uid')) {
+        $pdo->exec("ALTER TABLE `work_records` ADD COLUMN `operator_uid` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '记录人账号' AFTER `status`");
+    }
+    if (!column_exists('work_records', 'confirmed_at')) {
+        $pdo->exec("ALTER TABLE `work_records` ADD COLUMN `confirmed_at` DATETIME NULL COMMENT '确认时间' AFTER `operator_uid`");
     }
     if (!column_exists('work_records', 'piece_content')) {
         $pdo->exec("ALTER TABLE `work_records` ADD COLUMN `piece_content` VARCHAR(100) NULL AFTER `work_type`");

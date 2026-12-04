@@ -566,6 +566,7 @@
       if (pid > 0 && pname != '') {
         projectId.value = pid
         projectName.value = pname
+        reloadProjectData(pid)
       }
     }, (msg) => {
     })
@@ -592,6 +593,7 @@
       if (list.length > 0 && projectId.value == 0) {
         projectId.value = list[0].id
         projectName.value = list[0].name
+        reloadProjectData(projectId.value)
       }
       loadLastProject()
     }, (msg) => {
@@ -599,12 +601,15 @@
     })
   }
 
-  function loadMembers() {
-    apiGet('/admin/member_api.php?action=list', null, (body) => {
+  function loadMembers(pid: number) {
+    apiGet('/admin/member_api.php?action=list&project_id=' + pid.toString(), null, (body) => {
       if (!checkAuth(body)) {
         return
       }
       if (jNum(body, 'code') != 0) {
+        return
+      }
+      if (pid != projectId.value) {
         return
       }
       const arr = jArr(body, 'data')
@@ -617,7 +622,10 @@
         m.name = jStr(o, 'name')
         m.jobType = jobType
         m.wage = jNum(o, 'wage')
-        m.hours = findJobHours(jobType)
+        m.hours = jNum(o, 'hours')
+        if (m.hours <= 0) {
+          m.hours = findJobHours(jobType)
+        }
         m.selected = true
         list.push(m)
       }
@@ -627,12 +635,15 @@
     })
   }
 
-  function loadJobs() {
-    apiGet('/admin/job_api.php?action=list', null, (body) => {
+  function loadJobs(pid: number) {
+    apiGet('/admin/job_api.php?action=list&project_id=' + pid.toString(), null, (body) => {
       if (!checkAuth(body)) {
         return
       }
       if (jNum(body, 'code') != 0) {
+        return
+      }
+      if (pid != projectId.value) {
         return
       }
       const arr = jArr(body, 'data')
@@ -655,9 +666,15 @@
 
   onLoad((options) => {
     loadProjects()
-    loadMembers()
-    loadJobs()
   })
+
+  function reloadProjectData(pid: number) {
+    if (pid <= 0) {
+      return
+    }
+    loadJobs(pid)
+    loadMembers(pid)
+  }
 
   function noop() {
   }
@@ -675,6 +692,7 @@
     projectName.value = p.name
     projectSheetVisible.value = false
     daySummary.value = null
+    reloadProjectData(p.id)
     loadDaySummary()
   }
 

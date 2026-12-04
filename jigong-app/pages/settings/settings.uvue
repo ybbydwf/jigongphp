@@ -57,7 +57,7 @@
         <view class="card">
           <view class="row">
             <text class="row-label">版本</text>
-            <text class="row-value">v1.0.0</text>
+            <text class="row-value">{{ appVersion }}</text>
           </view>
         </view>
 
@@ -86,12 +86,21 @@
   const focusKey = ref('')
   const toastVisible = ref(false)
   const toastText = ref('')
+  // 界面版本号直接读取 manifest.json 的 versionName，读取失败时回退
+  const appVersion = ref('v1.0.1.1')
 
   onLoad((options) => {
     serverInput.value = serverBase()
     username.value = getStr('user_name', '')
     phone.value = getStr('user_phone', '')
     fpEnabled.value = getBool('fp_enabled', true)
+    try {
+      const v = plus.runtime.version
+      if (v != '') {
+        appVersion.value = 'v' + v
+      }
+    } catch (e) {
+    }
   })
 
   function showToast(msg: string) {

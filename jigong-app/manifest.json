@@ -2,7 +2,7 @@
 	"name": "记工",
 	"appid": "__UNI__EE4A11F",
 	"description": "天山记工安卓客户端（uni-app x）",
-	"versionName": "1.0.0.1",
+	"versionName": "1.0.1.1",
 	"versionCode": "1",
 	"transformPx": false,
 	"vueVersion": "3",

@@ -17,8 +17,15 @@ $action = isset($_GET['action']) ? $_GET['action'] : (isset($input['action']) ? 
 $id = isset($input['id']) ? (int)$input['id'] : (isset($_GET['id']) ? (int)$_GET['id'] : 0);
 
 if ($action === 'list') {
+    $projectId = isset($_GET['project_id']) ? (int)$_GET['project_id'] : 0;
+    $dataUid = $uid;
+    if ($projectId > 0) {
+        $ctx = project_ctx($uid, $projectId);
+        if (!$ctx) { json_out(1, '无权访问该项目'); }
+        $dataUid = $ctx['owner_uid'];
+    }
     $stmt = $pdo->prepare('SELECT id, name, daily_wage, hours_per_unit FROM job_types WHERE user_id = :uid ORDER BY id ASC');
-    $stmt->execute(array(':uid' => $uid));
+    $stmt->execute(array(':uid' => $dataUid));
     json_out(0, 'ok', array_map(function ($j) {
         return array('id' => (int)$j['id'], 'name' => $j['name'], 'wage' => (float)$j['daily_wage'],
             'hours' => (float)$j['hours_per_unit']);

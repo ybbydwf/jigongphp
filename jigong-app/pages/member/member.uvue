@@ -7,8 +7,18 @@
       </view>
     </view>
 
+    <view class="mem-tabs">
+      <view class="mem-tab" :class="tab == 'list' ? 'mem-tab-on' : ''" @tap="switchTab('list')">
+        <text class="mem-tab-text" :class="tab == 'list' ? 'mem-tab-text-on' : ''">成员</text>
+      </view>
+      <view class="mem-tab" :class="tab == 'pending' ? 'mem-tab-on' : ''" @tap="switchTab('pending')">
+        <text class="mem-tab-text" :class="tab == 'pending' ? 'mem-tab-text-on' : ''">待确认{{ applyCountText() }}</text>
+      </view>
+    </view>
+
     <scroll-view class="scroll" :scroll-y="true">
       <view class="content">
+        <view v-if="tab == 'list'">
         <view class="card" v-if="filtered.length > 0">
           <view class="member-row" v-for="(m, idx) in filtered" :key="m.id" @tap="openMember(m)">
             <image class="avatar" v-if="m.avatarUrl != ''" :src="m.avatarUrl" mode="aspectFill"></image>
@@ -35,14 +45,91 @@
             <text class="empty-text">{{ keyword == '' ? '还没有成员' : '没有找到匹配的成员' }}</text>
           </view>
         </view>
+        </view>
+
+        <view v-else>
+          <view class="apply-card" v-for="(a, ai) in applications" :key="ai">
+            <view class="apply-head">
+              <text class="apply-name">{{ a.name }}</text>
+              <text class="apply-job">{{ a.jobType == '' ? '未选工种' : a.jobType }}</text>
+            </view>
+            <text class="apply-sub">来源项目：{{ a.projectName }} · {{ a.createdAt }}</text>
+            <text class="apply-items">{{ a.detailText }}</text>
+            <view class="apply-photos" v-if="a.photo1 != '' || a.photo2 != '' || a.photo3 != ''">
+              <image class="apply-photo" v-if="a.photo1 != ''" :src="a.photo1" mode="aspectFill"></image>
+              <image class="apply-photo" v-if="a.photo2 != ''" :src="a.photo2" mode="aspectFill"></image>
+              <image class="apply-photo" v-if="a.photo3 != ''" :src="a.photo3" mode="aspectFill"></image>
+            </view>
+            <view class="apply-actions">
+              <view class="apply-btn" @tap="askReject(a.id)">
+                <text class="apply-btn-text">驳回</text>
+              </view>
+              <view class="apply-btn apply-ok" @tap="approve(a.id)">
+                <text class="apply-btn-text apply-ok-text">确认为成员</text>
+              </view>
+            </view>
+          </view>
+          <view class="card" v-if="applications.length == 0">
+            <view class="empty-box">
+              <text class="empty-text">暂无待确认报名</text>
+            </view>
+          </view>
+        </view>
 
         <view class="bottom-space"></view>
       </view>
     </scroll-view>
 
     <view class="bottom-bar">
+      <view class="invite-btn" @tap="openInvite">
+        <text class="invite-btn-text">生成填写链接</text>
+      </view>
       <view class="add-btn" @tap="addMember">
         <text class="add-btn-text">添加成员</text>
+      </view>
+    </view>
+
+    <view v-if="inviteVisible" class="mask" @tap="closeInvite">
+      <view class="sheet" @tap.stop="noop">
+        <view class="sheet-head">
+          <text class="sheet-cancel" @tap="closeInvite">关闭</text>
+          <text class="sheet-title">生成填写链接</text>
+          <text class="sheet-placeholder"></text>
+        </view>
+        <view v-if="inviteUrl == ''">
+          <text class="invite-tip">选择项目，生成该项目专属的成员填写地址</text>
+          <scroll-view class="invite-scroll" :scroll-y="true">
+            <view class="invite-item" v-for="(p, pi) in projects" :key="pi" @tap="genUrl(p)">
+              <text class="invite-item-text">{{ p.name }}</text>
+            </view>
+            <view class="empty-box" v-if="projects.length == 0">
+              <text class="empty-text">还没有项目，请先创建项目</text>
+            </view>
+          </scroll-view>
+        </view>
+        <view v-else class="invite-result">
+          <text class="invite-tip">把链接发给工友，对方填写后由你确认</text>
+          <text class="invite-url">{{ inviteUrl }}</text>
+          <view class="copy-btn" @tap="copyUrl">
+            <text class="copy-btn-text">复制链接</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="rejectVisible" class="mask" @tap="closeReject">
+      <view class="sheet" @tap.stop="noop">
+        <view class="sheet-head">
+          <text class="sheet-cancel" @tap="closeReject">取消</text>
+          <text class="sheet-title">驳回报名</text>
+          <text class="sheet-placeholder"></text>
+        </view>
+        <view class="reject-body">
+          <text class="reject-text">确定驳回这条报名吗？对方可修改后重新提交。</text>
+          <view class="reject-btn" @tap="doReject">
+            <text class="reject-btn-text">确认驳回</text>
+          </view>
+        </view>
       </view>
     </view>
 
@@ -55,7 +142,33 @@
 <script setup lang="uts">
   import { ref, computed } from 'vue'
   import { onShow } from '@dcloudio/uni-app'
-  import { apiGet, jNum, jStr, jArr, jBool, money as apiMoney, fullUrl, checkAuth } from '@/utils/api.uts'
+  import { apiGet, apiPost, jNum, jStr, jArr, jBool, money as apiMoney, fullUrl, checkAuth } from '@/utils/api.uts'
+
+  class ApplyRow {
+    id: number = 0
+    name: string = ''
+    phone: string = ''
+    jobType: string = ''
+    projectName: string = ''
+    createdAt: string = ''
+    detailText: string = ''
+    photo1: string = ''
+    photo2: string = ''
+    photo3: string = ''
+  }
+
+  class PickItem {
+    id: number = 0
+    name: string = ''
+  }
+
+  const tab = ref('list')
+  const applications = ref<ApplyRow[]>([])
+  const projects = ref<PickItem[]>([])
+  const inviteVisible = ref(false)
+  const inviteUrl = ref('')
+  const rejectVisible = ref(false)
+  const rejectId = ref(0)
 
   class MemberRow {
     id: number = 0
@@ -131,7 +244,173 @@
 
   onShow(() => {
     loadList()
+    loadApply()
   })
+
+  function switchTab(t: string) {
+    tab.value = t
+    if (t == 'pending') {
+      loadApply()
+    }
+  }
+
+  function applyCountText(): string {
+    if (applications.value.length == 0) {
+      return ''
+    }
+    return '（' + applications.value.length.toString() + '）'
+  }
+
+  function loadApply() {
+    apiGet('/admin/member_api.php?action=applications&status=0', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: ApplyRow[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        const a = new ApplyRow()
+        a.id = jNum(o, 'id')
+        a.name = jStr(o, 'name')
+        a.phone = jStr(o, 'phone')
+        a.jobType = jStr(o, 'job_type')
+        a.projectName = jStr(o, 'project_name')
+        a.createdAt = jStr(o, 'created_at')
+        let detail = '手机号：' + (a.phone == '' ? '未填' : a.phone)
+        const idc = jStr(o, 'id_card')
+        if (idc != '') {
+          detail += '\n身份证：' + idc
+        }
+        const bc = jStr(o, 'bank_card')
+        if (bc != '') {
+          detail += '\n银行卡：' + bc
+        }
+        a.detailText = detail
+        a.photo1 = fullUrl(jStr(o, 'bank_card_photo'))
+        a.photo2 = fullUrl(jStr(o, 'id_card_front'))
+        a.photo3 = fullUrl(jStr(o, 'id_card_back'))
+        list.push(a)
+      }
+      applications.value = list
+    }, (msg) => {
+    })
+  }
+
+  function approve(id: number) {
+    const params: UTSJSONObject = { id: id }
+    apiPost('/admin/member_api.php?action=approve', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      showToast('已确认为正式成员')
+      loadApply()
+      loadList()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function askReject(id: number) {
+    rejectId.value = id
+    rejectVisible.value = true
+  }
+
+  function closeReject() {
+    rejectVisible.value = false
+  }
+
+  function doReject() {
+    const id = rejectId.value
+    rejectVisible.value = false
+    const params: UTSJSONObject = { id: id }
+    apiPost('/admin/member_api.php?action=reject', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      showToast('已驳回')
+      loadApply()
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function openInvite() {
+    inviteUrl.value = ''
+    apiGet('/admin/project_api.php?action=list&status=1', null, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        return
+      }
+      const arr = jArr(body, 'data')
+      const list: PickItem[] = []
+      for (let i = 0; i < arr.length; i++) {
+        const o = arr[i]
+        if (jNum(o, 'owner') == 0) {
+          continue
+        }
+        const p = new PickItem()
+        p.id = jNum(o, 'id')
+        p.name = jStr(o, 'name')
+        list.push(p)
+      }
+      projects.value = list
+      inviteVisible.value = true
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function closeInvite() {
+    inviteVisible.value = false
+  }
+
+  function genUrl(p: PickItem) {
+    const params: UTSJSONObject = { project_id: p.id }
+    apiPost('/admin/member_api.php?action=invite_create', params, (body) => {
+      if (!checkAuth(body)) {
+        return
+      }
+      if (jNum(body, 'code') != 0) {
+        showToast(jStr(body, 'msg'))
+        return
+      }
+      const d = body.get('data')
+      if (d != null) {
+        inviteUrl.value = fullUrl(jStr(d as UTSJSONObject, 'url'))
+      }
+    }, (msg) => {
+      showToast(msg)
+    })
+  }
+
+  function copyUrl() {
+    if (inviteUrl.value == '') {
+      return
+    }
+    uni.setClipboardData({
+      data: inviteUrl.value,
+      success: () => {
+        showToast('已复制')
+      }
+    })
+  }
+
+  function noop() {
+  }
 
   function openMember(m: MemberRow) {
     uni.setStorageSync('member_edit_id', m.id)
@@ -316,9 +595,30 @@
     border-top-style: solid;
     border-top-color: #ededf0;
     padding: 18rpx 24rpx 34rpx 24rpx;
+    display: flex;
+    flex-direction: row;
+  }
+
+  .invite-btn {
+    flex: 1;
+    height: 88rpx;
+    margin-right: 16rpx;
+    border-radius: 14rpx;
+    border-width: 1rpx;
+    border-style: solid;
+    border-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .invite-btn-text {
+    font-size: 28rpx;
+    color: #2f6be6;
   }
 
   .add-btn {
+    flex: 1;
     height: 88rpx;
     border-radius: 14rpx;
     background-color: #2f6be6;
@@ -331,5 +631,247 @@
     font-size: 29rpx;
     color: #ffffff;
     font-weight: 500;
+  }
+
+  .mem-tabs {
+    display: flex;
+    flex-direction: row;
+    padding: 0 28rpx;
+    background-color: #ffffff;
+    border-bottom-width: 1rpx;
+    border-bottom-style: solid;
+    border-bottom-color: #f2f2f5;
+  }
+
+  .mem-tab {
+    padding: 20rpx 0 16rpx 0;
+    margin-right: 44rpx;
+    border-bottom-width: 4rpx;
+    border-bottom-style: solid;
+    border-bottom-color: transparent;
+  }
+
+  .mem-tab-on {
+    border-bottom-color: #2f6be6;
+  }
+
+  .mem-tab-text {
+    font-size: 28rpx;
+    color: #8a8a90;
+  }
+
+  .mem-tab-text-on {
+    color: #2f6be6;
+    font-weight: 600;
+  }
+
+  .apply-card {
+    margin-bottom: 20rpx;
+    padding: 26rpx 28rpx;
+    background-color: #ffffff;
+    border-radius: 20rpx;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .apply-head {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .apply-name {
+    font-size: 30rpx;
+    color: #222226;
+    font-weight: 600;
+  }
+
+  .apply-job {
+    font-size: 24rpx;
+    color: #2f6be6;
+  }
+
+  .apply-sub {
+    margin-top: 10rpx;
+    font-size: 23rpx;
+    color: #9a9aa0;
+  }
+
+  .apply-items {
+    margin-top: 12rpx;
+    font-size: 26rpx;
+    color: #4a4a52;
+    line-height: 1.7;
+  }
+
+  .apply-actions {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+    margin-top: 20rpx;
+  }
+
+  .apply-photos {
+    display: flex;
+    flex-direction: row;
+    margin-top: 16rpx;
+  }
+
+  .apply-photo {
+    width: 128rpx;
+    height: 128rpx;
+    border-radius: 10rpx;
+    margin-right: 14rpx;
+    background-color: #f2f3f5;
+  }
+
+  .apply-btn {
+    margin-left: 16rpx;
+    padding: 12rpx 28rpx;
+    border-radius: 10rpx;
+    border-width: 1rpx;
+    border-style: solid;
+    border-color: #dcdce2;
+  }
+
+  .apply-btn-text {
+    font-size: 26rpx;
+    color: #55565c;
+  }
+
+  .apply-ok {
+    border-color: #2f6be6;
+    background-color: #2f6be6;
+  }
+
+  .apply-ok-text {
+    color: #ffffff;
+  }
+
+  .mask {
+    position: fixed;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    background-color: rgba(0, 0, 0, 0.4);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    z-index: 99;
+  }
+
+  .sheet {
+    background-color: #ffffff;
+    border-top-left-radius: 24rpx;
+    border-top-right-radius: 24rpx;
+    padding-bottom: 40rpx;
+  }
+
+  .sheet-head {
+    height: 96rpx;
+    padding: 0 24rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .sheet-cancel {
+    font-size: 27rpx;
+    color: #8a8a90;
+  }
+
+  .sheet-title {
+    font-size: 29rpx;
+    color: #222226;
+    font-weight: 600;
+  }
+
+  .sheet-placeholder {
+    width: 60rpx;
+  }
+
+  .invite-tip {
+    padding: 10rpx 32rpx 20rpx 32rpx;
+    font-size: 25rpx;
+    color: #8a8a90;
+  }
+
+  .invite-scroll {
+    max-height: 560rpx;
+  }
+
+  .invite-item {
+    height: 96rpx;
+    padding: 0 32rpx;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    border-top-width: 1rpx;
+    border-top-style: solid;
+    border-top-color: #f2f2f5;
+  }
+
+  .invite-item-text {
+    font-size: 28rpx;
+    color: #222226;
+  }
+
+  .invite-result {
+    padding: 0 32rpx;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .invite-url {
+    margin-top: 10rpx;
+    font-size: 25rpx;
+    color: #2f6be6;
+    line-height: 1.6;
+  }
+
+  .copy-btn {
+    margin-top: 24rpx;
+    height: 84rpx;
+    border-radius: 12rpx;
+    background-color: #2f6be6;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .copy-btn-text {
+    font-size: 28rpx;
+    color: #ffffff;
+  }
+
+  .reject-body {
+    padding: 10rpx 40rpx 40rpx 40rpx;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .reject-text {
+    font-size: 28rpx;
+    color: #55565c;
+    line-height: 1.7;
+    text-align: center;
+  }
+
+  .reject-btn {
+    margin-top: 30rpx;
+    height: 88rpx;
+    border-radius: 14rpx;
+    background-color: #fdecec;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .reject-btn-text {
+    font-size: 30rpx;
+    color: #e04747;
   }
 </style>
